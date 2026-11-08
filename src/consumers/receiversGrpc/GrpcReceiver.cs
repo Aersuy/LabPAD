@@ -6,7 +6,7 @@ using receivers.Implementation;
 using receivers.Interfaces;
 using shared.Logging;
 using shared.Models;
-using grpc_contracts.Identity;
+using shared.Identity;
 
 namespace receiversGrpc
 {
@@ -33,6 +33,8 @@ namespace receiversGrpc
         {
             _logger = logger;
         }
+
+
         // Fiecare receiver are propriul fisier de efecte: acelasi mesaj ajunge legitim
         // la mai multi abonati, deduplicarea e per receiver, nu globala
         private static string GetEffectsPath(string name)

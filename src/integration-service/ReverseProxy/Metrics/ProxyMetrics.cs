@@ -1,0 +1,47 @@
+using http_contracts.Contracts;
+
+namespace ReverseProxy.Metrics
+{
+    public enum ProxyEvent
+    {
+        Request,
+        CacheHit,
+        CacheMiss,
+        CacheInvalidation,
+        UpstreamAttempt,
+        UpstreamFailure,
+        Retry,
+        BreakerShortCircuit,
+        BulkheadRejection,
+        FailedRequest,
+    }
+
+    // What the proxy did, counted per event and measured per request. Read by
+    // GET /metrics: these are the numbers that show whether the degradation stayed
+    // controlled while an upstream was slow or down.
+    public sealed class ProxyMetrics
+    {
+        private readonly long[] _counters = new long[Enum.GetValues<ProxyEvent>().Length];
+
+        public ProxyMetrics(int latencyWindowSize)
+        {
+            EndToEnd = new LatencyWindow(latencyWindowSize);
+            CacheHitLatency = new LatencyWindow(latencyWindowSize);
+        }
+
+        // Latency the client saw, including cache hits, retries and backoff waits.
+        public LatencyWindow EndToEnd { get; }
+
+        // Latency of the requests served from the cache, kept apart so a high hit
+        // ratio does not hide what the upstreams actually cost.
+        public LatencyWindow CacheHitLatency { get; }
+
+        public void Count(ProxyEvent proxyEvent) => Interlocked.Increment(ref _counters[(int)proxyEvent]);
+
+        public long Read(ProxyEvent proxyEvent) => Interlocked.Read(ref _counters[(int)proxyEvent]);
+
+        public LatencySummaryResource SummarizeEndToEnd() => EndToEnd.Summarize();
+
+        public LatencySummaryResource SummarizeCacheHits() => CacheHitLatency.Summarize();
+    }
+}

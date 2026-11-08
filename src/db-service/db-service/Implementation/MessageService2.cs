@@ -179,32 +179,10 @@ namespace db_service.Implementation
         public async Task<MessageEnvelope?> LoadEnvelopeAsync(Guid messageId)
         {
             await using var db = await _contextFactory.CreateDbContextAsync();
-            var row = await db.Messages
-              .Where(m => m.Id == messageId)
-              .Select(m => new
-              {
-                  m.Id,
-                  m.SenderId,
-                  m.TimeStamp,
-                  m.Version,
-                  m.JsonPayload,
-                  Subjects = m.Subjects.Select(s => s.Name).ToList()
-              })
-              .FirstOrDefaultAsync();
-            if(row is null)
-            {
-                return null;
-            }
-            return new MessageEnvelope
-            {
-                MessageType = MessageType.Data,
-                MessageId = row.Id,
-                SenderId = row.SenderId,
-                TimeStamp = row.TimeStamp,
-                Version = row.Version,
-                Subject = row.Subjects,
-                JsonPayload = JsonSerializer.Deserialize<JsonElement>(row.JsonPayload)
-            };
+            MessageRow? row = await MessageEnvelopeProjection
+                .Project(db.Messages.Where(m => m.Id == messageId))
+                .FirstOrDefaultAsync();
+            return row is null ? null : MessageEnvelopeProjection.ToEnvelope(row);
         }
         public async Task EnsureCreatedAsync()
         {

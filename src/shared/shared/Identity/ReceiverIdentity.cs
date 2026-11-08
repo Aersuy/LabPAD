@@ -1,7 +1,7 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 
-namespace grpc_contracts.Identity
+namespace shared.Identity
 {
     // receivers identified by username
     // name always produces the same id

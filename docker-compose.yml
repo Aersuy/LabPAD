@@ -1,3 +1,12 @@
+# Shared definition of a warehouse node. The nodes differ only in their name and
+# log file: they mount the same store volume, which is what makes them interchangeable.
+x-warehouse: &warehouse
+  build:
+    context: .
+    dockerfile: src/integration-service/DataWarehouse/Dockerfile
+  volumes:
+    - warehouse-data:/app/data
+
 services:
   broker:
     build:
@@ -79,6 +88,94 @@ services:
     - SENDER_LOG_PATH=/data/sender-grpc.log
     volumes:
     - sender-grpc-data:/data
+
+  # Part 3, the same system over HTTP, behind a reverse proxy.
+  # The three warehouse nodes share one store volume, so the proxy can send any
+  # request to any of them without synchronising data between them.
+  dw-1:
+    <<: *warehouse
+    environment:
+      DW_NODE_NAME: "dw-1"
+      DW_BIND_IP: "0.0.0.0"
+      DW_BIND_PORT: "7001"
+      DW_DB_PATH: "/app/data/warehouse.db"
+      DW_LOG_PATH: "/app/data/dw-1.log"
+    # Published so a single node can be made slow or unavailable on purpose,
+    # without going through the load balancer.
+    ports:
+      - "7001:7001"
+
+  dw-2:
+    <<: *warehouse
+    environment:
+      DW_NODE_NAME: "dw-2"
+      DW_BIND_IP: "0.0.0.0"
+      DW_BIND_PORT: "7001"
+      DW_DB_PATH: "/app/data/warehouse.db"
+      DW_LOG_PATH: "/app/data/dw-2.log"
+
+  dw-3:
+    <<: *warehouse
+    environment:
+      DW_NODE_NAME: "dw-3"
+      DW_BIND_IP: "0.0.0.0"
+      DW_BIND_PORT: "7001"
+      DW_DB_PATH: "/app/data/warehouse.db"
+      DW_LOG_PATH: "/app/data/dw-3.log"
+
+  proxy:
+    build:
+      context: .
+      dockerfile: src/integration-service/ReverseProxy/Dockerfile
+    depends_on:
+      - dw-1
+      - dw-2
+      - dw-3
+    environment:
+      PROXY_BIND_IP: "0.0.0.0"
+      PROXY_BIND_PORT: "7000"
+      PROXY_LOG_PATH: "/app/data/proxy.log"
+      PROXY_UPSTREAMS: "dw-1=http://dw-1:7001,dw-2=http://dw-2:7001,dw-3=http://dw-3:7001"
+      PROXY_CACHE_TTL_MS: "5000"
+      PROXY_UPSTREAM_TIMEOUT_MS: "2000"
+      PROXY_MAX_ATTEMPTS: "3"
+      PROXY_BREAKER_FAILURES: "5"
+      PROXY_BREAKER_OPEN_MS: "5000"
+      PROXY_BULKHEAD_CAPACITY: "32"
+    ports:
+      - "7000:7000"
+    volumes:
+      - proxy-data:/app/data
+
+  receiver-http:
+    build:
+      context: .
+      dockerfile: src/consumers/receiversHttp/Dockerfile
+    stdin_open: true
+    tty: true
+    depends_on:
+      - proxy
+    environment:
+      WAREHOUSE_URL: "http://proxy:7000"
+      RECEIVER_EFFECTS_DIR: "/data"
+      RECEIVER_LOG_PATH: "/data/receiver-http.log"
+    volumes:
+      - receiver-http-data:/data
+
+  sender-http:
+    build:
+      context: .
+      dockerfile: src/providers/providersHttp/Dockerfile
+    stdin_open: true
+    tty: true
+    depends_on:
+      - proxy
+    environment:
+      WAREHOUSE_URL: "http://proxy:7000"
+      SENDER_LOG_PATH: "/data/sender-http.log"
+    volumes:
+      - sender-http-data:/data
+
 volumes:
   broker-data:
   receiver-data:
@@ -86,3 +183,7 @@ volumes:
   broker-grpc-data:
   receiver-grpc-data:
   sender-grpc-data:
+  warehouse-data:
+  proxy-data:
+  receiver-http-data:
+  sender-http-data:

@@ -25,6 +25,10 @@
 		<ProjectReference Include="..\..\src\providers\providers\providers.csproj" />
 		<ProjectReference Include="..\..\src\shared\shared\shared.csproj" />
 		<ProjectReference Include="..\..\src\shared\grpc-contracts\grpc-contracts.csproj" />
+		<ProjectReference Include="..\..\src\shared\http-contracts\http-contracts.csproj" />
+		<ProjectReference Include="..\..\src\integration-service\DataWarehouse\DataWarehouse.csproj" />
+		<ProjectReference Include="..\..\src\integration-service\ReverseProxy\ReverseProxy.csproj" />
+		<ProjectReference Include="..\..\src\consumers\receiversHttp\receiversHttp.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

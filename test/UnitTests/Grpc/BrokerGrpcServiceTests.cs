@@ -1,7 +1,7 @@
 ﻿using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using grpc_contracts;
-using grpc_contracts.Identity;
+using shared.Identity;
 using Xunit;
 
 namespace UnitTests.Grpc

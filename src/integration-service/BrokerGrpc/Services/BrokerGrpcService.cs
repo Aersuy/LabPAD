@@ -4,7 +4,7 @@ using grpc_contracts.Mapping;
 using Grpc.Core;
 using shared.Logging;
 using shared.Models;
-using grpc_contracts.Identity;
+using shared.Identity;
 
 namespace BrokerGrpc.Services
 {
