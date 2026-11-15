@@ -45,10 +45,17 @@ namespace ReverseProxy.Configuration
         // AbortOnConnectFail false is what makes the shared cache optional at runtime:
         // the proxy starts even when Redis is down, every read is answered by a node in
         // the meantime, and the client reconnects on its own once Redis is back.
+        //
+        // FailFast is what makes that cheap. The default backlog policy queues a command
+        // while there is no connection and only fails it when the timeout heartbeat
+        // notices, so every read would wait out AsyncTimeout (measured: reads at ~1s and
+        // throughput down tenfold with Redis stopped). FailFast refuses at once, so a
+        // cache that is down costs a counter and nothing else.
         private static IConnectionMultiplexer ConnectToCache(ProxySettings settings)
         {
             ConfigurationOptions options = ConfigurationOptions.Parse(settings.RedisConnection);
             options.AbortOnConnectFail = false;
+            options.BacklogPolicy = BacklogPolicy.FailFast;
             options.ClientName = "reverse-proxy";
             options.AsyncTimeout = (int)settings.RedisOperationTimeout.TotalMilliseconds;
             options.SyncTimeout = options.AsyncTimeout;

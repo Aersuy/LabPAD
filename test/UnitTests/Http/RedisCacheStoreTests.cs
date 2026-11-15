@@ -10,7 +10,7 @@ namespace UnitTests.Http
     // and which ones must surface, because they would be bugs in the scripts.
     public class RedisCacheStoreTests
     {
-        private static RedisCacheStore Build(Exception failure)
+        private static RedisCacheStore Build(Exception failure, bool isConnected = true)
         {
             var database = new Mock<IDatabase>();
             database
@@ -18,6 +18,7 @@ namespace UnitTests.Http
                     It.IsAny<string>(), It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()))
                 .ThrowsAsync(failure);
             var redis = new Mock<IConnectionMultiplexer>();
+            redis.SetupGet(connection => connection.IsConnected).Returns(isConnected);
             redis.Setup(connection => connection.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
                 .Returns(database.Object);
             return new RedisCacheStore(redis.Object, "proxy:cache");
@@ -59,6 +60,24 @@ namespace UnitTests.Http
             RedisCacheStore store = Build(new RedisServerException("ERR unknown command"));
 
             await Assert.ThrowsAsync<RedisServerException>(() => store.CountAsync());
+        }
+
+        // Waiting for a cache that is known to be down is slower than the node the cache
+        // was there to avoid, so the call is not attempted at all.
+        [Fact]
+        public async Task ABackendThatIsNotConnectedIsNotEvenCalled()
+        {
+            var database = new Mock<IDatabase>(MockBehavior.Strict);
+            var redis = new Mock<IConnectionMultiplexer>();
+            redis.SetupGet(connection => connection.IsConnected).Returns(false);
+            redis.Setup(connection => connection.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
+                .Returns(database.Object);
+            var store = new RedisCacheStore(redis.Object, "proxy:cache");
+
+            await Assert.ThrowsAsync<CacheBackendException>(() => store.GetAsync("abc"));
+
+            // A strict mock with no setup would have thrown on any call to the database.
+            database.VerifyNoOtherCalls();
         }
 
         [Fact]

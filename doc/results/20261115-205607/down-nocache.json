@@ -1,0 +1,278 @@
+{
+  "Scenario": {
+    "Name": "down-nocache",
+    "Node": "Unavailable",
+    "CacheEnabled": false
+  },
+  "StartedAt": "2026-11-15T18:59:26.329418+00:00",
+  "EndedAt": "2026-11-15T18:59:48.3461143+00:00",
+  "Client": {
+    "Total": 2363,
+    "Failed": 0,
+    "RequestsPerSecond": 118.15,
+    "Latency": {
+      "Count": 2363,
+      "MinMs": 11.2395,
+      "P50Ms": 363.8359,
+      "P95Ms": 523.7148,
+      "P99Ms": 561.9012,
+      "MaxMs": 625.952,
+      "AvgMs": 271.3557681760469
+    },
+    "Operations": [
+      {
+        "Operation": "ReadPage",
+        "Total": 1890,
+        "Failed": 0,
+        "Latency": {
+          "Count": 1890,
+          "MinMs": 34.934,
+          "P50Ms": 401.6896,
+          "P95Ms": 533.0496,
+          "P99Ms": 569.8563,
+          "MaxMs": 625.952,
+          "AvgMs": 318.4301753439152
+        }
+      },
+      {
+        "Operation": "WriteMessage",
+        "Total": 473,
+        "Failed": 0,
+        "Latency": {
+          "Count": 473,
+          "MinMs": 11.2395,
+          "P50Ms": 50.2715,
+          "P95Ms": 257.8431,
+          "P99Ms": 433.1951,
+          "MaxMs": 535.4967,
+          "AvgMs": 83.25718562367861
+        }
+      }
+    ],
+    "StatusCodes": [
+      {
+        "Key": 200,
+        "Value": 2363
+      }
+    ]
+  },
+  "Proxy": {
+    "Requests": 2592,
+    "CacheHits": 0,
+    "CacheMisses": 0,
+    "CacheHitRatio": 0,
+    "CacheInvalidations": 530,
+    "CacheStoresSkipped": 0,
+    "UpstreamAttempts": 2589,
+    "UpstreamFailures": 0,
+    "Retries": 864,
+    "RetriesSuppressed": 0,
+    "BreakerShortCircuits": 864,
+    "BulkheadRejections": 0,
+    "FailedRequests": 0,
+    "ClientConnections": 32,
+    "RequestsPerClientConnection": 81,
+    "Upstreams": [
+      {
+        "Name": "dw-1",
+        "BreakerStateAfter": "HalfOpen",
+        "Successes": 0,
+        "Failures": 0
+      },
+      {
+        "Name": "dw-2",
+        "BreakerStateAfter": "Closed",
+        "Successes": 1699,
+        "Failures": 0
+      },
+      {
+        "Name": "dw-3",
+        "BreakerStateAfter": "Closed",
+        "Successes": 862,
+        "Failures": 0
+      }
+    ]
+  },
+  "ProxyBefore": {
+    "TotalRequests": 30402,
+    "ClientConnectionsAccepted": 163,
+    "ClientConnectionsOpen": 1,
+    "RequestsPerClientConnection": 186.51533742331287,
+    "CacheHits": 2596,
+    "CacheMisses": 11021,
+    "CacheInvalidations": 6216,
+    "CacheStoresSkipped": 8763,
+    "CacheBackendErrors": 0,
+    "CachedEntries": 0,
+    "CacheHitRatio": 0.1906440478813248,
+    "UpstreamAttempts": 27898,
+    "UpstreamFailures": 98,
+    "Retries": 4183,
+    "RetriesSuppressed": 0,
+    "BreakerShortCircuits": 4085,
+    "BulkheadRejections": 0,
+    "FailedRequests": 0,
+    "EndToEnd": {
+      "Count": 4096,
+      "MinMs": 0.6456,
+      "P50Ms": 173.4374,
+      "P95Ms": 410.0798,
+      "P99Ms": 492.0786,
+      "MaxMs": 1684.239,
+      "AvgMs": 189.08522680664072
+    },
+    "CacheHitLatency": {
+      "Count": 2596,
+      "MinMs": 0.4839,
+      "P50Ms": 1.3707,
+      "P95Ms": 3.037,
+      "P99Ms": 6.5518,
+      "MaxMs": 20.6078,
+      "AvgMs": 1.613590600924502
+    },
+    "Upstreams": [
+      {
+        "Name": "dw-1",
+        "BaseUri": "http://dw-1:7001/",
+        "BreakerState": "HalfOpen",
+        "Successes": 5131,
+        "Failures": 58,
+        "InFlight": 0,
+        "Latency": {
+          "Count": 4096,
+          "MinMs": 5.0679,
+          "P50Ms": 13.9356,
+          "P95Ms": 609.8353,
+          "P99Ms": 1998.9337,
+          "MaxMs": 2006.4895,
+          "AvgMs": 93.45513876953122
+        }
+      },
+      {
+        "Name": "dw-2",
+        "BaseUri": "http://dw-2:7001/",
+        "BreakerState": "Closed",
+        "Successes": 13292,
+        "Failures": 19,
+        "InFlight": 0,
+        "Latency": {
+          "Count": 4096,
+          "MinMs": 9.5294,
+          "P50Ms": 253.2231,
+          "P95Ms": 383.0435,
+          "P99Ms": 492.2012,
+          "MaxMs": 1540.4265,
+          "AvgMs": 238.23985004882874
+        }
+      },
+      {
+        "Name": "dw-3",
+        "BaseUri": "http://dw-3:7001/",
+        "BreakerState": "Closed",
+        "Successes": 9229,
+        "Failures": 21,
+        "InFlight": 0,
+        "Latency": {
+          "Count": 4096,
+          "MinMs": 7.852,
+          "P50Ms": 41.6377,
+          "P95Ms": 165.5268,
+          "P99Ms": 465.3947,
+          "MaxMs": 1682.9639,
+          "AvgMs": 59.14757272949225
+        }
+      }
+    ]
+  },
+  "ProxyAfter": {
+    "TotalRequests": 32994,
+    "ClientConnectionsAccepted": 195,
+    "ClientConnectionsOpen": 2,
+    "RequestsPerClientConnection": 169.2,
+    "CacheHits": 2596,
+    "CacheMisses": 11021,
+    "CacheInvalidations": 6746,
+    "CacheStoresSkipped": 8763,
+    "CacheBackendErrors": 0,
+    "CachedEntries": 0,
+    "CacheHitRatio": 0.1906440478813248,
+    "UpstreamAttempts": 30487,
+    "UpstreamFailures": 98,
+    "Retries": 5047,
+    "RetriesSuppressed": 0,
+    "BreakerShortCircuits": 4949,
+    "BulkheadRejections": 0,
+    "FailedRequests": 0,
+    "EndToEnd": {
+      "Count": 4096,
+      "MinMs": 0.6456,
+      "P50Ms": 291.269,
+      "P95Ms": 508.771,
+      "P99Ms": 559.8328,
+      "MaxMs": 1147.6496,
+      "AvgMs": 240.63776999511722
+    },
+    "CacheHitLatency": {
+      "Count": 2596,
+      "MinMs": 0.4839,
+      "P50Ms": 1.3707,
+      "P95Ms": 3.037,
+      "P99Ms": 6.5518,
+      "MaxMs": 20.6078,
+      "AvgMs": 1.613590600924502
+    },
+    "Upstreams": [
+      {
+        "Name": "dw-1",
+        "BaseUri": "http://dw-1:7001/",
+        "BreakerState": "HalfOpen",
+        "Successes": 5131,
+        "Failures": 58,
+        "InFlight": 0,
+        "Latency": {
+          "Count": 4096,
+          "MinMs": 5.0679,
+          "P50Ms": 13.9356,
+          "P95Ms": 609.8353,
+          "P99Ms": 1998.9337,
+          "MaxMs": 2006.4895,
+          "AvgMs": 93.45513876953122
+        }
+      },
+      {
+        "Name": "dw-2",
+        "BaseUri": "http://dw-2:7001/",
+        "BreakerState": "Closed",
+        "Successes": 14991,
+        "Failures": 19,
+        "InFlight": 0,
+        "Latency": {
+          "Count": 4096,
+          "MinMs": 9.4427,
+          "P50Ms": 328.191,
+          "P95Ms": 491.47,
+          "P99Ms": 556.6078,
+          "MaxMs": 1540.4265,
+          "AvgMs": 304.4311912841793
+        }
+      },
+      {
+        "Name": "dw-3",
+        "BaseUri": "http://dw-3:7001/",
+        "BreakerState": "Closed",
+        "Successes": 10091,
+        "Failures": 21,
+        "InFlight": 0,
+        "Latency": {
+          "Count": 4096,
+          "MinMs": 8.3122,
+          "P50Ms": 46.8298,
+          "P95Ms": 163.0874,
+          "P99Ms": 332.2649,
+          "MaxMs": 1682.9639,
+          "AvgMs": 59.494737426757794
+        }
+      }
+    ]
+  }
+}

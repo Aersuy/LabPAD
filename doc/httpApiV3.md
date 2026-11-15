@@ -220,25 +220,65 @@ esecuri, breaker-ul lui `dw-1` se deschide si `p99` revine aproape de referinta,
 in crestere - exact degradarea controlata ceruta. `/admin` nu e niciodata afectat de faultul injectat,
 altfel un nod pus sa eseueze 100% nu ar mai putea fi readus.
 
-### Masuratori observate (versiunea initiala, orientative)
+### Masuratori observate (rulare 2026-11-15, `doc/results/20261115-205607`)
 
-Tabelul de mai jos e din versiunea initiala, rulat manual, fara loguri salvate si fara comparatie cu/fara
-cache. Masuratorile de referinta sunt cele din `doc/results/`, generate de scriptul de mai sus.
+Trei noduri plus Redis pe o singura masina, 32 de clienti, 80% citiri, fereastra de 20s dupa 2s de warmup,
+timeout de 2s pe incercare, breaker la 5 esecuri, TTL cache 5s. Fisierele brute (summary, JSON per scenariu,
+loguri) sunt in folderul din titlu.
 
-Doua noduri, 16 clienti, 80% citiri, fereastra de 6s dupa 1s de warmup, timeout de 2s pe incercare,
-breaker la 5 esecuri (o singura masina, deci cifrele sunt orientative):
+| Scenariu | Cache | req/s | p50 citire | p95 citire | hit ratio | cereri esuate |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `dw-1` sanatos | da | 403.2 | 11.8ms | 17.8ms | 26.4 % | 0 |
+| `dw-1` sanatos | nu | 400.3 | 18.3ms | 85.5ms | 0 % | 0 |
+| `dw-1` lent (3s) | da | 254.0 | 108.9ms | 317.8ms | 9.7 % | 0 |
+| `dw-1` lent (3s) | nu | 191.1 | 175.3ms | 336.8ms | 0 % | 0 |
+| `dw-1` indisponibil | da | 165.9 | 166.7ms | 418.1ms | 16.0 % | 0 |
+| `dw-1` indisponibil | nu | 118.2 | 363.8ms | 523.7ms | 0 % | 0 |
 
-| Scenariu | req/s | p50 | p95 | p99 | cereri eșuate |
-| --- | --- | --- | --- | --- | --- |
-| ambele noduri sanatoase | 805 | 0.5ms | 13.9ms | 479ms | 0 |
-| `dw-1` lent (3s) | 441 | 0.6ms | 169ms | 681ms | 0 |
-| `dw-1` indisponibil (100%) | 568 | 0.6ms | 74ms | 512ms | 0 |
+**Niciun client nu primeste eroare in niciun scenariu**: se pierde doar debit. Cu un nod degradat, cache-ul
+aduce +33% (lent) si +40% (indisponibil), pentru ca o citire servita din cache nu mai are nevoie de nodul
+cazut. Pe stiva sanatoasa, cu 20% scrieri, debitul e acelasi cu si fara cache (403 vs 400 req/s): fiecare
+scriere invalideaza, deci majoritatea citirilor sunt oricum miss-uri. Castigul se vede in latenta citirilor
+(p95 17.8ms vs 85.5ms).
 
-Niciun client nu primeste eroare in niciun scenariu: se pierde doar debit. Nodul indisponibil e **mai ieftin**
-decat nodul lent (568 vs 441 req/s, p95 74ms vs 169ms) pentru ca un breaker deschis refuza instant, in timp
-ce un nod lent costa 2s de timeout pe fiecare incercare pana se deschide breaker-ul.
+### Stres: unde cedeaza si cum
 
-Doua lucruri de reținut la citirea cifrelor:
+Acelasi mix (80% citiri), fereastra de 10s, numar de clienti crescator:
+
+| Clienti | req/s | p50 citire | `503` | Observatie |
+| ---: | ---: | ---: | ---: | --- |
+| 32 | 391.5 | 11.5ms | 0 | referinta |
+| 64 | 342.9 | 117.2ms | 0 | latenta creste, debitul se plafoneaza |
+| 96 | 325.9 | 261.4ms | 0 | exact 3 noduri x 32 sloturi de bulkhead |
+| 160 | 290.0 | 503.0ms | 17 % | peste capacitate: bulkhead-ul incepe sa refuze |
+| 400 | 687.7 (din care 62% refuzate) | 509.9ms | 62 % | 31508 refuzuri de bulkhead |
+
+Plafonul de concurenta e `PROXY_BULKHEAD_CAPACITY` x numarul de noduri (32 x 3 = 96 cereri in zbor).
+Peste el, proxy-ul **refuza** in loc sa acumuleze coada: clientul primeste `503` rapid, iar nodurile
+ramanand la o latenta rezonabila (p50 28-83ms la 400 de clienti) in loc sa se prabuseasca toate.
+Plafonul de debit (~400 req/s) e dat de store: scrierile se serializeaza pe acelasi fisier SQLite.
+
+Doar citiri, 96 de clienti, 10s - aici cache-ul nu mai e invalidat de scrieri:
+
+| Cache | req/s | p50 | p95 | hit ratio |
+| --- | ---: | ---: | ---: | ---: |
+| da | 5452.0 | 14.7ms | 32.5ms | 70.2 % |
+| nu | 323.6 | 299.4ms | 478.3ms | 0 % |
+
+**x17 debit si x20 latenta**: pe trafic de citire, cache-ul partajat din Redis e diferenta dintre a servi
+din proxy si a lovi store-ul la fiecare cerere.
+
+### Degradare verificata manual
+
+| Ce s-a oprit | Ce face sistemul |
+| --- | --- |
+| `redis` (backend-ul cache-ului) | citirile raspund in continuare `200`, servite de noduri; `CacheBackendErrors` creste, `cachedEntries` devine 0, **zero cereri esuate**; costul masurat e ~5ms per citire (p50 11.5ms -> 16.7ms, debit 391 -> 394 req/s) |
+| `redis`, scriere in acelasi timp | scrierea reuseste (`201`), invalidarea nu are unde sa se duca si se logheaza ca `Error` (singurul caz care poate lasa o valoare veche in alta instanta) |
+| `redis` pornit din nou | prima citire e miss, se stocheaza, urmatoarea e `HIT`; cache-ul reporneste de la generatia 0 (Redis nu persista nimic), o linie de log marcheaza revenirea |
+| toate cele 3 noduri DW | `503 UpstreamUnavailable`; primele 3 cereri costa ~4s (3 incercari x deadline-ul de 2s), apoi breaker-ele se deschid si refuzul vine in ~0.1s; `/proxy/health` si `/metrics` raspund in 7ms tot timpul |
+| nodurile repornite | prima cerere care nimereste un breaker *half-open* il inchide si traficul revine (0.92s, apoi 6ms) |
+
+Doua lucruri de retinut la citirea cifrelor:
 
 - `/metrics` e **cumulativ** de la pornirea proxy-ului, iar fereastra de latente e ultima
   `PROXY_LATENCY_WINDOW` cereri. Pentru comparatii curate intre scenarii se reporneste proxy-ul;

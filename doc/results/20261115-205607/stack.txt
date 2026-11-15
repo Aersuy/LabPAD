@@ -1,0 +1,6 @@
+NAME           IMAGE            COMMAND                  SERVICE   CREATED         STATUS         PORTS
+lab2-dw-1-1    lab2-dw-1        "dotnet DataWarehous…"   dw-1      2 minutes ago   Up 2 minutes   0.0.0.0:7001->7001/tcp, [::]:7001->7001/tcp
+lab2-dw-2-1    lab2-dw-2        "dotnet DataWarehous…"   dw-2      2 minutes ago   Up 2 minutes   
+lab2-dw-3-1    lab2-dw-3        "dotnet DataWarehous…"   dw-3      2 minutes ago   Up 2 minutes   
+lab2-proxy-1   lab2-proxy       "dotnet ReverseProxy…"   proxy     2 minutes ago   Up 2 minutes   0.0.0.0:7000->7000/tcp, [::]:7000->7000/tcp
+lab2-redis-1   redis:7-alpine   "docker-entrypoint.s…"   redis     2 minutes ago   Up 2 minutes   6379/tcp

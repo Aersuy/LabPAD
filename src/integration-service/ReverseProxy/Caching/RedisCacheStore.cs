@@ -142,6 +142,15 @@ namespace ReverseProxy.Caching
         private async Task<RedisResult> EvaluateAsync(
             string operation, string script, RedisKey[] keys, RedisValue[] values)
         {
+            // While the connection is down the call is not even attempted: queued or
+            // not, it would only end in the same failure one timeout later, and a read
+            // that waits for a dead cache is slower than the node it was avoiding.
+            if (!_redis.IsConnected)
+            {
+                throw new CacheBackendException(
+                    $"The cache backend is not connected, the {operation} was not attempted",
+                    new IOException("no connection to the cache backend"));
+            }
             try
             {
                 return await _redis.GetDatabase().ScriptEvaluateAsync(script, keys, values);
