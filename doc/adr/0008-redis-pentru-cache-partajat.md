@@ -68,5 +68,12 @@ numara ca invalidare.
   laborator, ca `/admin/fault`.
 - Un singur Redis, nereplicat: e un domeniu de eroare nou, motiv pentru care degradarea de mai sus
   exista si e testata. Cheile poarta hash tag, deci un cluster le-ar tine in acelasi slot.
+- Degradarea trebuie sa fie si **ieftina**, nu doar corecta. Doua lucruri o fac asa, amandoua gasite
+  masurand cu Redis oprit (vezi "Degradare verificata manual" in `doc/httpApiV3.md`): clientul e configurat
+  `BacklogPolicy.FailFast`, altfel ar pune comenzile la coada si fiecare citire ar astepta expirarea
+  timeout-ului, iar store-ul nici nu incearca apelul cand conexiunea e picata (`IsConnected`), la fel cum
+  breaker-ul nu mai cheama un nod cazut. Fara ele: citiri la ~1s si debit de 10 ori mai mic; cu ele: ~5ms
+  in plus per citire. Esecurile se numara la fiecare apel, dar se logheaza doar tranzitiile, ca un backend
+  picat sa nu-si inunde propriul log.
 - Store-ul de date ramane SQLite comun, valabil pe un singur host (ADR 0001): Redis cacheaza raspunsuri,
   nu inlocuieste store-ul.

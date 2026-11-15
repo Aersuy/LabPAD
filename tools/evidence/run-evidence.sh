@@ -18,6 +18,14 @@ docker info >/dev/null 2>&1 || { echo "Docker is installed but not running, star
 out="doc/results/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 
+# Recreating the containers is not enough: the store and the logs live on named
+# volumes, so without this a run would start on the data the previous one left and the
+# scenarios would not be comparable between runs. Only the part 3 volumes are touched.
+echo "Emptying the store and the logs of the previous run..."
+docker compose rm -sf redis dw-1 dw-2 dw-3 proxy >/dev/null 2>&1
+docker compose run --rm --no-deps --entrypoint sh dw-1 -c 'rm -f /app/data/warehouse.db* /app/data/*.log'   || { echo "could not empty the warehouse volume"; exit 1; }
+docker compose run --rm --no-deps --entrypoint sh proxy -c 'rm -f /app/data/*.log'   || { echo "could not empty the proxy volume"; exit 1; }
+
 echo "Starting a fresh stack..."
 docker compose up -d --build --force-recreate redis dw-1 dw-2 dw-3 proxy || { echo "docker compose up failed"; exit 1; }
 

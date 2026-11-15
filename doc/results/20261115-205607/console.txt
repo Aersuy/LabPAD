@@ -1,0 +1,134 @@
+
+== healthy-cache: dw-1 Healthy, cache on ==
+
+-- load against http://localhost:7000/ --
+clients       32, 80% reads, Json payloads
+window        20s after 2s warmup
+requests      8065 (0 failed)
+throughput    403.2 req/s
+overall                      n=8065    p50=12.5ms p95=467.5ms p99=1394.0ms max=3996.7ms
+ReadPage (0 failed)          n=6435    p50=11.8ms p95=17.8ms p99=23.2ms max=101.1ms
+WriteMessage (0 failed)      n=1630    p50=166.8ms p95=1385.7ms p99=2333.4ms max=3996.7ms
+statuses      200=8065
+
+-- proxy side --
+cache         1728 hits / 4825 misses (ratio 26.4 %), 1669 invalidations, 2852 stores skipped
+upstream      6540 attempts, 46 failures, 46 retries, 0 not retried
+clients       35 connections accepted, 1 open, 234.9 requests per connection
+shed          0 short circuited, 0 rejected, 0 failed
+proxy end to end             n=4096    p50=10.4ms p95=462.9ms p99=1217.4ms max=3703.6ms
+dw-1 [Closed] 2163ok/13err   n=2176    p50=8.5ms p95=616.8ms p99=1525.2ms max=2005.1ms
+dw-2 [Closed] 2151ok/15err   n=2166    p50=8.5ms p95=618.3ms p99=1665.4ms max=2007.6ms
+dw-3 [Closed] 2149ok/18err   n=2167    p50=8.5ms p95=616.6ms p99=1669.6ms max=2014.2ms
+
+== healthy-nocache: dw-1 Healthy, cache off ==
+
+-- load against http://localhost:7000/ --
+clients       32, 80% reads, Json payloads
+window        20s after 2s warmup
+requests      8006 (0 failed)
+throughput    400.3 req/s
+overall                      n=8006    p50=19.2ms p95=462.8ms p99=1069.3ms max=2798.8ms
+ReadPage (0 failed)          n=6368    p50=18.3ms p95=85.5ms p99=134.3ms max=186.8ms
+WriteMessage (0 failed)      n=1638    p50=163.9ms p95=1069.2ms p99=2045.1ms max=2798.8ms
+statuses      200=8006
+
+-- proxy side --
+cache         1728 hits / 4825 misses (ratio 26.4 %), 3494 invalidations, 2852 stores skipped
+upstream      15509 attempts, 64 failures, 64 retries, 0 not retried
+clients       67 connections accepted, 1 open, 256.3 requests per connection
+shed          0 short circuited, 0 rejected, 0 failed
+proxy end to end             n=4096    p50=29.4ms p95=323.5ms p99=1064.1ms max=2797.7ms
+dw-1 [Closed] 5131ok/24err   n=4096    p50=13.8ms p95=464.9ms p99=1216.2ms max=2006.5ms
+dw-2 [Closed] 5134ok/19err   n=4096    p50=13.9ms p95=460.9ms p99=1078.5ms max=2004.0ms
+dw-3 [Closed] 5119ok/21err   n=4096    p50=14.1ms p95=460.4ms p99=1067.3ms max=2004.1ms
+
+== slow-cache: dw-1 Slow, cache on ==
+
+-- load against http://localhost:7000/ --
+clients       32, 80% reads, Json payloads
+window        20s after 2s warmup
+requests      5080 (0 failed)
+throughput    254.0 req/s
+overall                      n=5080    p50=108.9ms p95=317.8ms p99=918.8ms max=2286.3ms
+ReadPage (0 failed)          n=4040    p50=114.4ms p95=235.0ms p99=343.8ms max=2286.3ms
+WriteMessage (0 failed)      n=1040    p50=69.7ms p95=628.5ms p99=1103.6ms max=2254.9ms
+statuses      200=5080
+
+-- proxy side --
+cache         2127 hits / 8560 misses (ratio 19.9 %), 4560 invalidations, 6433 stores skipped
+upstream      20341 attempts, 98 failures, 1663 retries, 0 not retried
+clients       99 connections accepted, 1 open, 226.0 requests per connection
+shed          1565 short circuited, 0 rejected, 0 failed
+proxy end to end             n=4096    p50=105.2ms p95=285.1ms p99=631.1ms max=2241.5ms
+dw-1 [HalfOpen] 5131ok/58err n=4096    p50=13.9ms p95=609.8ms p99=1998.9ms max=2006.5ms
+dw-2 [Closed] 8311ok/19err   n=4096    p50=122.5ms p95=314.9ms p99=649.4ms max=1828.1ms
+dw-3 [Closed] 6713ok/21err   n=4096    p50=26.8ms p95=313.3ms p99=916.4ms max=2004.1ms
+
+== slow-nocache: dw-1 Slow, cache off ==
+
+-- load against http://localhost:7000/ --
+clients       32, 80% reads, Json payloads
+window        20s after 2s warmup
+requests      3821 (0 failed)
+throughput    191.1 req/s
+overall                      n=3821    p50=175.3ms p95=336.8ms p99=496.9ms max=1244.3ms
+ReadPage (0 failed)          n=3032    p50=192.6ms p95=322.8ms p99=374.5ms max=458.1ms
+WriteMessage (0 failed)      n=789     p50=70.0ms p95=488.2ms p99=768.2ms max=1244.3ms
+statuses      200=3821
+
+-- proxy side --
+cache         2127 hits / 8560 misses (ratio 19.9 %), 5458 invalidations, 6433 stores skipped
+upstream      24682 attempts, 98 failures, 3110 retries, 0 not retried
+clients       131 connections accepted, 3 open, 203.9 requests per connection
+shed          3012 short circuited, 0 rejected, 0 failed
+proxy end to end             n=4096    p50=164.8ms p95=334.6ms p99=519.5ms max=1406.0ms
+dw-1 [HalfOpen] 5131ok/58err n=4096    p50=13.9ms p95=609.8ms p99=1998.9ms max=2006.5ms
+dw-2 [Closed] 11176ok/19err  n=4096    p50=174.9ms p95=323.6ms p99=507.5ms max=1828.1ms
+dw-3 [Closed] 8159ok/21err   n=4096    p50=38.6ms p95=168.8ms p99=763.6ms max=1999.5ms
+
+== down-cache: dw-1 Unavailable, cache on ==
+
+-- load against http://localhost:7000/ --
+clients       32, 80% reads, Json payloads
+window        20s after 2s warmup
+requests      3319 (0 failed)
+throughput    165.9 req/s
+overall                      n=3319    p50=166.7ms p95=418.1ms p99=499.3ms max=1689.8ms
+ReadPage (0 failed)          n=2645    p50=275.9ms p95=415.8ms p99=454.9ms max=564.0ms
+WriteMessage (0 failed)      n=674     p50=58.7ms p95=472.0ms p99=943.1ms max=1689.8ms
+statuses      200=3319
+
+-- proxy side --
+cache         2596 hits / 11021 misses (ratio 19.1 %), 6216 invalidations, 8763 stores skipped
+upstream      27898 attempts, 98 failures, 4183 retries, 0 not retried
+clients       163 connections accepted, 1 open, 186.5 requests per connection
+shed          4085 short circuited, 0 rejected, 0 failed
+proxy end to end             n=4096    p50=173.4ms p95=410.1ms p99=492.1ms max=1684.2ms
+dw-1 [HalfOpen] 5131ok/58err n=4096    p50=13.9ms p95=609.8ms p99=1998.9ms max=2006.5ms
+dw-2 [Closed] 13292ok/19err  n=4096    p50=253.2ms p95=383.0ms p99=492.2ms max=1540.4ms
+dw-3 [Closed] 9229ok/21err   n=4096    p50=41.6ms p95=165.5ms p99=465.4ms max=1683.0ms
+
+== down-nocache: dw-1 Unavailable, cache off ==
+
+-- load against http://localhost:7000/ --
+clients       32, 80% reads, Json payloads
+window        20s after 2s warmup
+requests      2363 (0 failed)
+throughput    118.2 req/s
+overall                      n=2363    p50=363.8ms p95=523.7ms p99=561.9ms max=626.0ms
+ReadPage (0 failed)          n=1890    p50=401.7ms p95=533.0ms p99=569.9ms max=626.0ms
+WriteMessage (0 failed)      n=473     p50=50.3ms p95=257.8ms p99=433.2ms max=535.5ms
+statuses      200=2363
+
+-- proxy side --
+cache         2596 hits / 11021 misses (ratio 19.1 %), 6746 invalidations, 8763 stores skipped
+upstream      30487 attempts, 98 failures, 5047 retries, 0 not retried
+clients       195 connections accepted, 2 open, 169.2 requests per connection
+shed          4949 short circuited, 0 rejected, 0 failed
+proxy end to end             n=4096    p50=291.3ms p95=508.8ms p99=559.8ms max=1147.6ms
+dw-1 [HalfOpen] 5131ok/58err n=4096    p50=13.9ms p95=609.8ms p99=1998.9ms max=2006.5ms
+dw-2 [Closed] 14991ok/19err  n=4096    p50=328.2ms p95=491.5ms p99=556.6ms max=1540.4ms
+dw-3 [Closed] 10091ok/21err  n=4096    p50=46.8ms p95=163.1ms p99=332.3ms max=1683.0ms
+
+Results written to C:\univer\AN4\Pad\lab2\lab2\doc\results\20261115-205607

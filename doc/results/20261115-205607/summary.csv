@@ -1,0 +1,7 @@
+scenario,node,cache,requests,failed,rps,p50_ms,p95_ms,p99_ms,max_ms,cache_hit_ratio,upstream_attempts,upstream_failures,retries,retries_suppressed,breaker_short_circuits,bulkhead_rejections,client_connections,requests_per_connection
+healthy-cache,Healthy,on,8065,0,403.2,12.5,467.5,1394.0,3996.7,0.3,6540,46,46,0,0,0,32,256.9
+healthy-nocache,Healthy,off,8006,0,400.3,19.2,462.8,1069.3,2798.8,0.0,8969,18,18,0,0,0,32,279.7
+slow-cache,Slow,on,5080,0,254.0,108.9,317.8,918.8,2286.3,0.1,4832,34,1599,0,1565,0,32,162.5
+slow-nocache,Slow,off,3821,0,191.1,175.3,336.8,496.9,1244.3,0.0,4341,0,1447,0,1447,0,32,135.7
+down-cache,Unavailable,on,3319,0,165.9,166.7,418.1,499.3,1689.8,0.2,3216,0,1073,0,1073,0,32,115.2
+down-nocache,Unavailable,off,2363,0,118.2,363.8,523.7,561.9,626.0,0.0,2589,0,864,0,864,0,32,81.0

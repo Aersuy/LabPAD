@@ -29,6 +29,16 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = "doc/results/$stamp"
 New-Item -ItemType Directory -Force $out | Out-Null
 
+# Recreating the containers is not enough: the store and the logs live on named
+# volumes, so without this a run would start on the data the previous one left and the
+# scenarios would not be comparable between runs. Only the part 3 volumes are touched.
+Write-Host "Emptying the store and the logs of the previous run..."
+docker compose rm -sf redis dw-1 dw-2 dw-3 proxy *> $null
+docker compose run --rm --no-deps --entrypoint sh dw-1 -c 'rm -f /app/data/warehouse.db* /app/data/*.log'
+if ($LASTEXITCODE -ne 0) { throw "could not empty the warehouse volume" }
+docker compose run --rm --no-deps --entrypoint sh proxy -c 'rm -f /app/data/*.log'
+if ($LASTEXITCODE -ne 0) { throw "could not empty the proxy volume" }
+
 Write-Host "Starting a fresh stack..."
 docker compose up -d --build --force-recreate redis dw-1 dw-2 dw-3 proxy
 if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }

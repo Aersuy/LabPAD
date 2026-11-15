@@ -19,6 +19,10 @@ namespace ReverseProxy.Pipeline
         private readonly ProxyMetrics _metrics;
         private readonly FileLogger _logger;
 
+        // Whether the last cache call failed, so the log carries the transitions and not
+        // one line per request: with the backend down, every read fails.
+        private volatile bool _backendWasDown;
+
         public CachingForwarder(
             IRequestForwarder inner, ResponseCache cache, ProxyMetrics metrics, FileLogger logger)
         {
@@ -69,7 +73,9 @@ namespace ReverseProxy.Pipeline
         {
             try
             {
-                return await _cache.LookupAsync(key);
+                CacheLookup lookup = await _cache.LookupAsync(key);
+                ReportBackendBack();
+                return lookup;
             }
             catch (CacheBackendException ex)
             {
@@ -145,7 +151,23 @@ namespace ReverseProxy.Pipeline
         private void ReportBackendError(CacheBackendException error)
         {
             _metrics.Count(ProxyEvent.CacheBackendError);
-            _logger.Log("Proxy", "Warning", $"Read not cached: {error.Message}");
+            if (_backendWasDown)
+            {
+                return;
+            }
+            _backendWasDown = true;
+            _logger.Log("Proxy", "Warning",
+                $"The cache is now out of the way, every read goes to a node: {error.Message}");
+        }
+
+        private void ReportBackendBack()
+        {
+            if (!_backendWasDown)
+            {
+                return;
+            }
+            _backendWasDown = false;
+            _logger.Log("Proxy", "Info", "The cache backend answers again");
         }
 
         // The write happened and the cache was not told, so another instance may still
