@@ -36,9 +36,10 @@ Default is broker-grpc/6002. Contract is in src/shared/grpc-contracts/Protos/bro
 ## Part 3 (HTTP, data warehouse behind a reverse proxy)
 
 The same system over HTTP. The broker is replaced by three data-warehouse nodes sharing
-one store, and the clients reach them only through the reverse proxy.
+one store, and the clients reach them only through the reverse proxy. The proxy caches the
+safe reads in Redis, so the cache and its invalidation are shared by every proxy instance.
 
-Start the warehouses and the proxy
+Start the warehouses, Redis and the proxy
 
   docker compose up -d proxy
 
@@ -58,6 +59,11 @@ The API is reachable from the host too:
 
   curl http://localhost:7000/metrics
 
+The cache is shared, which a second proxy instance on port 7010 shows: a read cached
+through one instance is a hit on the other, and a write through either invalidates both.
+
+  docker compose --profile multi up -d proxy-2
+
 Load test with p50/p95/p99, and the degradation scenario (one node made slow or unavailable):
 
   dotnet run --project tools/LoadTest -c Release
@@ -71,8 +77,8 @@ Evidence run (every scenario with and without cache, results and logs saved unde
 Design decisions with the alternatives compared: doc/adr/.
 
 See doc/httpApiV3.md for the HTTP methods, the format choice, the proxy policies
-(cache TTL and invalidation, round robin, timeout, backoff with jitter, circuit breaker,
-concurrency limiting) and how to reproduce the measurements.
+(cache TTL, invalidation and its Redis store, round robin, timeout, backoff with jitter,
+circuit breaker, concurrency limiting) and how to reproduce the measurements.
 
 ## Tests
 
