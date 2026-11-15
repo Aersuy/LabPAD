@@ -1,0 +1,14 @@
+# Decizii de arhitectura (ADR) - partea 3
+
+Fiecare ADR descrie o decizie, alternativele comparate si consecintele ei. Formatul: context,
+optiuni considerate, decizie, consecinte. Starea "Acceptat" inseamna ca decizia e cea implementata.
+
+| ADR | Decizie |
+| --- | --- |
+| [0001](0001-store-sqlite-comun.md) | Un singur store SQLite comun pentru toate nodurile DW |
+| [0002](0002-livrare-pull.md) | Receiverul trage livrarile (pull cu lease), DW nu le impinge |
+| [0003](0003-politici-proxy.md) | Politicile proxy-ului: round robin, timeout, retry cu backoff si jitter, breaker, bulkhead |
+| [0004](0004-consistenta-cache.md) | Cache cu TTL, invalidare la orice scriere si contor de generatie |
+| [0005](0005-smart-proxy-fara-redis.md) | Smart proxy = conexiuni pastrate pe ambele parti; Redis nu e folosit |
+| [0006](0006-detectie-pasiva-a-nodurilor.md) | Nodurile cazute sunt detectate pasiv, de breaker, fara polling pe /health |
+| [0007](0007-pull-idempotent.md) | Pull-ul de livrari e idempotent prin `pullId`; fara `pullId` proxy-ul nu il reincearca |

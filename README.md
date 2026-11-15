@@ -62,6 +62,14 @@ Load test with p50/p95/p99, and the degradation scenario (one node made slow or 
 
   dotnet run --project tools/LoadTest -c Release
 
+Evidence run (every scenario with and without cache, results and logs saved under doc/results/):
+
+  powershell -ExecutionPolicy Bypass -File tools/evidence/run-evidence.ps1
+
+  bash tools/evidence/run-evidence.sh
+
+Design decisions with the alternatives compared: doc/adr/.
+
 See doc/httpApiV3.md for the HTTP methods, the format choice, the proxy policies
 (cache TTL and invalidation, round robin, timeout, backoff with jitter, circuit breaker,
 concurrency limiting) and how to reproduce the measurements.
