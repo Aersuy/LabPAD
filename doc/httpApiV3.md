@@ -25,13 +25,14 @@ conditia ca load balancing-ul sa fie transparent pentru client.
 | `GET` | `/messages/{messageId}`, `/message?id=` | client | citeste un mesaj |
 | `GET` | `/messages?subject=&offset=&limit=` | client | citeste colectia, paginat |
 | `PUT` | `/subscriptions/{receiverName}` | receiver | abonament durabil |
-| `GET` | `/subscriptions/{receiverName}/deliveries?limit=` | receiver | **pull-request**: cere livrarile scadente |
+| `GET` | `/subscriptions/{receiverName}/deliveries?limit=&pullId=` | receiver | **pull-request**: cere livrarile scadente; acelasi `pullId` primeste aceleasi livrari (ADR 0007) |
 | `POST` | `/subscriptions/{name}/deliveries/{id}/ack` | receiver | confirma livrarea |
 | `POST` | `/subscriptions/{name}/deliveries/{id}/nack` | receiver | respinge (`retryable` true/false) |
 | `POST` | `/subscriptions/{name}/deliveries/{id}/extend` | receiver | prelungeste lease-ul |
 | `GET` | `/messages/{messageId}/deliveries` | nodul sursa | **pull-request**: ce s-a intamplat cu mesajul trimis |
 | `GET` | `/health` | operator (curl) | starea nodului; proxy-ul **nu** o interogheaza si docker-compose nu are healthcheck, vezi ADR 0006 |
 | `GET`/`POST` | `/admin/fault` | demo | face nodul lent / indisponibil |
+| `GET`/`PUT` | `/proxy/admin/cache` (pe proxy) | masuratori | porneste / opreste cache-ul proxy-ului la runtime |
 
 Partea 2 impingea livrarile pe un stream deschis. Peste HTTP receiverul **trage** livrarile prin
 interogari repetate, exact metoda pull-request din enunt, si asta face nodurile DW interschimbabile:
@@ -74,6 +75,11 @@ din nou scadenta. Maxim `DW_MAX_ATTEMPTS` (5) incercari, apoi dead letter. Nack 
 `DW_RETRY_DELAY_MS` (5s), fara -> dead letter. `extend` amana lease-ul **fara** sa consume o incercare,
 ca un consumator lent sa nu ajunga in DLQ.
 
+Pull-ul e idempotent prin `pullId` (ADR 0007): livrarile inchiriate de un pull poarta id-ul lui, iar un pull
+repetat cu acelasi id le primeste din nou, cu acelasi numar de incercare si **fara** sa consume o incercare.
+Receiverul pastreaza `pullId`-ul pana primeste un raspuns, deci un raspuns pierdut (timeout la proxy) nu mai
+lasa livrarile inchiriate nimanui pana la expirarea lease-ului si nu le mai impinge spre dead letter.
+
 Garantia e tot *at least once*: `EffectStore` (reutilizat din partea 1) face ca un mesaj sa fie aplicat o singura data.
 
 ## Concurenta
@@ -93,8 +99,13 @@ Totul ce nu e `/metrics`, `/proxy/health` sau `/proxy/upstreams` e trimis mai de
 (allowlist, `CachePolicy`). `GET /subscriptions/{name}/deliveries` e GET dar **inchiriaza** livrari, deci
 nu e cacheabil niciodata. Cheia include calea, query-ul normalizat (ordinea parametrilor nu conteaza) si
 reprezentarea ceruta, ca un raspuns XML sa nu fie servit unui client care a cerut JSON. O intrare mai veche
-decat TTL-ul e aruncata in loc sa fie servita. Orice scriere reusita invalideaza imediat familia `/message`.
-Raspunsul poarta `X-Proxy-Cache: HIT|MISS` si `X-Proxy-Upstream: <nod>`.
+decat TTL-ul e aruncata in loc sa fie servita. **Orice scriere invalideaza** familia `/message`, indiferent de
+rezultat: un `5xx` sau un timeout nu dovedeste ca nodul nu a aplicat-o. Un **contor de generatie** inchide cursa
+dintre un `GET` pornit inainte de un `PUT` si invalidarea facuta de `PUT`: raspunsul unei citiri e stocat doar
+daca intre timp nu a avut loc nicio invalidare. Dupa o scriere cu rezultat necunoscut, cache-ul nu stocheaza
+nimic inca un TTL, pentru ca nodul o poate aplica tarziu (ADR 0004). Raspunsul poarta `X-Proxy-Cache: HIT|MISS`
+si `X-Proxy-Upstream: <nod>`. Cache-ul poate fi oprit si pornit la runtime cu `PUT /proxy/admin/cache`
+(`{"enabled": false}`), ca aceeasi stiva sa fie masurata cu si fara cache.
 
 **Load balancing.** Round robin: fiecare cerere porneste de la nodul urmator, iar restul rotatiei e ordinea de
 failover, deci un nod picat costa doar prima incercare.
@@ -107,6 +118,10 @@ ca cele doua sa nu poata fi in dezacord.
 `[exp*(1-f), exp]`. Jitter-ul imprastie reincercarile clientilor concurenti in loc sa loveasca nodul care
 se reface toti in acelasi moment. Toate scrierile API-ului sunt idempotente (PUT pe id de mesaj,
 ack/nack/extend pe (mesaj, receiver) cu garda pe status), deci o reincercare nu poate dubla un efect.
+Exceptia e pull-ul de livrari **fara** `pullId`: el inchiriaza, deci dupa o incercare care poate fi ajuns la
+nod (timeout, `5xx`, eroare de transport) nu e reincercat (`RetryPolicy`, metrica `RetriesSuppressed`); un refuz
+al breaker-ului sau al bulkhead-ului nu a ajuns la nod si trece mai departe. Cu `pullId`, pull-ul e reincercat
+ca orice citire.
 
 **Circuit breaker.** Unul per nod: `PROXY_BREAKER_FAILURES` esecuri consecutive il deschid pentru
 `PROXY_BREAKER_OPEN_MS`, apoi *half-open* lasa exact o cerere de proba - reusita inchide breaker-ul, eroarea
@@ -119,8 +134,17 @@ cererea e refuzata pe loc si trimisa altui nod in loc sa se aseze la coada: un n
 lui, nu intreaga capacitate a proxy-ului. Bulkhead-ul e luat inaintea breaker-ului, ca o cerere refuzata sa
 elibereze mereu ce a ocupat.
 
-**Smart proxy.** Un singur `HttpClient` cu `SocketsHttpHandler` pooled, deci conexiunile TCP spre nodurile DW
-sunt pastrate si reutilizate, nu redeschise la fiecare cerere.
+**Smart proxy (ADR 0005).** Conexiunile sunt pastrate pe ambele parti. Spre clienti: Kestrel tine
+conexiunile HTTP/1.1 persistente (keep-alive, `PROXY_CLIENT_KEEPALIVE_MS`, 130 s), iar clientii folosesc un
+`HttpClient` pooled care le refoloseste; `/metrics` arata `ClientConnectionsAccepted`, `ClientConnectionsOpen`
+si `RequestsPerClientConnection`, iar un raport mult peste 1 arata ca o conexiune duce multe cereri. Spre
+noduri: un singur `HttpClient` cu `SocketsHttpHandler` pooled, deci conexiunile TCP spre DW sunt pastrate si
+reutilizate, nu redeschise la fiecare cerere. Redis nu e folosit: exista un singur proxy, iar nodurile DW nu
+au stare legata de un client, deci nu exista "conexiuni" de pastrat intr-un store extern.
+
+**Detectia nodurilor cazute (ADR 0006)** e pasiva: breaker-ul fiecarui nod se deschide din esecurile reale.
+Proxy-ul **nu** interogheaza `GET /health` si nici docker-compose nu are healthcheck; `/health` e o sonda
+manuala.
 
 Daca nicio incercare nu reuseste, proxy-ul raspunde `503 UpstreamUnavailable` in numele nodurilor - degradare
 controlata, clientul primeste un refuz rapid in loc sa atarne. Daca nodurile au raspuns `5xx`, se intoarce
@@ -130,11 +154,31 @@ raspunsul lor, nu unul inventat.
 
 `GET /metrics` (JSON sau XML) da, pentru o fereastra de ultimele `PROXY_LATENCY_WINDOW` cereri:
 latenta end-to-end si cea a cache hit-urilor, plus `CacheHits`, `CacheMisses`, `CacheInvalidations`,
-`UpstreamAttempts`, `UpstreamFailures`, `Retries`, `BreakerShortCircuits`, `BulkheadRejections`,
-`FailedRequests` si, per nod, starea breaker-ului, cereri in zbor si distributia lui de latente.
+`CacheStoresSkipped`, `UpstreamAttempts`, `UpstreamFailures`, `Retries`, `RetriesSuppressed`,
+`BreakerShortCircuits`, `BulkheadRejections`, `FailedRequests`, conexiunile clientilor si, per nod, starea
+breaker-ului, cereri in zbor si distributia lui de latente.
 
 Percentilele sunt *nearest-rank*, fara interpolare, deci valoarea raportata a fost efectiv observata.
 Atentie la citire: cu 100 de cereri, o singura cerere lenta se vede in `max`, nu in `p99`.
+
+### Dovezi reproductibile (recomandat)
+
+Un singur script porneste o stiva curata, ruleaza toate scenariile si strange rezultatele si logurile in
+`doc/results/<data-ora>/` (vezi `doc/results/README.md`):
+
+```
+powershell -ExecutionPolicy Bypass -File tools/evidence/run-evidence.ps1   # Windows
+bash tools/evidence/run-evidence.sh                                        # Linux / macOS / Git Bash
+```
+
+Scenariile (`LoadTest --scenarios`): `dw-1` sanatos, lent (3 s, peste timeout-ul de 2 s) si indisponibil
+(100% `503`), **fiecare cu si fara cache**. Pentru fiecare: se seteaza faultul direct pe `dw-1` (portul 7001,
+nu prin proxy), se comuta cache-ul cu `PUT /proxy/admin/cache`, se asteapta 6 s (expira breaker-ele din
+scenariul anterior), se masoara cu un client nou si se scade `/metrics` de dinainte din cel de dupa.
+Rezultat: `summary.md` / `summary.csv` (tabelul comparativ), cate un JSON per scenariu, iesirea consolei,
+`proxy.log`, `dw-*.log`, `docker compose logs`, commit-ul masurat. Folderul se pune in commit.
+
+### Rulare manuala
 
 `tools/LoadTest` genereaza incarcare prin proxy si tipareste p50/p95/p99 din partea clientului,
 apoi citeste si `/metrics`. Se ruleaza local, cu stiva pornita in docker:
@@ -167,7 +211,10 @@ esecuri, breaker-ul lui `dw-1` se deschide si `p99` revine aproape de referinta,
 in crestere - exact degradarea controlata ceruta. `/admin` nu e niciodata afectat de faultul injectat,
 altfel un nod pus sa eseueze 100% nu ar mai putea fi readus.
 
-### Masuratori observate
+### Masuratori observate (versiunea initiala, orientative)
+
+Tabelul de mai jos e din versiunea initiala, rulat manual, fara loguri salvate si fara comparatie cu/fara
+cache. Masuratorile de referinta sunt cele din `doc/results/`, generate de scriptul de mai sus.
 
 Doua noduri, 16 clienti, 80% citiri, fereastra de 6s dupa 1s de warmup, timeout de 2s pe incercare,
 breaker la 5 esecuri (o singura masina, deci cifrele sunt orientative):
@@ -201,12 +248,23 @@ Proxy: `PROXY_BIND_IP`, `PROXY_BIND_PORT`, `PROXY_LOG_PATH`, `PROXY_UPSTREAMS` (
 `PROXY_CACHE_TTL_MS`, `PROXY_CACHE_MAX_ENTRIES`, `PROXY_UPSTREAM_TIMEOUT_MS`, `PROXY_MAX_ATTEMPTS`,
 `PROXY_BACKOFF_BASE_MS`, `PROXY_BACKOFF_MAX_MS`, `PROXY_JITTER_FRACTION`, `PROXY_BREAKER_FAILURES`,
 `PROXY_BREAKER_OPEN_MS`, `PROXY_BULKHEAD_CAPACITY`, `PROXY_BULKHEAD_WAIT_MS`, `PROXY_LATENCY_WINDOW`,
-`PROXY_MAX_BODY_BYTES`.
+`PROXY_MAX_BODY_BYTES`, `PROXY_CACHE_ENABLED` (`true`/`false`), `PROXY_CLIENT_KEEPALIVE_MS`,
+`PROXY_MAX_CLIENT_CONNECTIONS` (0 = fara limita).
 
 Clienti: `WAREHOUSE_URL`, `WAREHOUSE_FORMAT` (`json`/`xml`), `WAREHOUSE_TIMEOUT_MS`, plus `RECEIVER_NAME`,
 `RECEIVER_POLL_MS`, `RECEIVER_BATCH_SIZE`, `RECEIVER_EXTEND_MS`, `RECEIVER_EFFECTS_DIR`.
 
 LoadTest: `LOAD_CONCURRENCY`, `LOAD_DURATION_MS`, `LOAD_WARMUP_MS`, `LOAD_READ_PERCENT`, `LOAD_SUBJECT`,
-`LOAD_PAGE_LIMIT`, `LOAD_SEED`.
+`LOAD_PAGE_LIMIT`, `LOAD_SEED`; pentru `--scenarios`: `LOAD_SCENARIOS` (lista, implicit toate),
+`LOAD_FAULT_NODE_URL` (`http://localhost:7001`), `LOAD_RESULTS_DIR`, `LOAD_SETTLE_MS` (6000), `LOAD_SLOW_MS` (3000).
+
+## Decizii si limitari
+
+Deciziile, cu alternativele comparate, sunt in `doc/adr/` (ADR 0001-0007). Limitari asumate:
+
+- store-ul e un fisier SQLite comun, deci totul ruleaza pe un singur host (ADR 0001);
+- un singur proxy, cu starea (cache, breaker-e) in memorie (ADR 0005);
+- dupa o scriere incerta, consistenta cache-ului e marginita de TTL (ADR 0004);
+- un nod care inchiriaza dupa ce proxy-ul a renuntat la el poate lasa livrari inchiriate pana la lease (ADR 0007).
 
 O variabila numerica scrisa gresit opreste pornirea (`EnvironmentReader` arunca), nu cade silentios pe default.
