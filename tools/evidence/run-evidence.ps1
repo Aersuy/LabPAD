@@ -1,0 +1,48 @@
+# Evidence run for part 3 (Windows PowerShell or PowerShell 7), from the repository root:
+#
+#   powershell -ExecutionPolicy Bypass -File tools/evidence/run-evidence.ps1
+#
+# Recreates the warehouse nodes and the proxy (fresh metrics and logs), runs every
+# LoadTest scenario (dw-1 healthy / slow / unavailable, each with and without the proxy
+# cache) and collects into doc/results/<timestamp>/:
+#   summary.md, summary.csv     the comparison table
+#   <scenario>.json             client percentiles + proxy counters per scenario
+#   console.txt                 what LoadTest printed
+#   proxy.log, dw-*.log         the application logs (FileLogger)
+#   docker-logs.txt             docker compose logs of the same services
+#   commit.txt, stack.txt       which code and which containers were measured
+# Requires Docker Desktop running and the .NET 9 SDK.
+
+$ErrorActionPreference = 'Continue'
+Set-Location (git rev-parse --show-toplevel)
+
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$out = "doc/results/$stamp"
+New-Item -ItemType Directory -Force $out | Out-Null
+
+Write-Host "Starting a fresh stack..."
+docker compose up -d --build --force-recreate dw-1 dw-2 dw-3 proxy
+if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
+
+Write-Host "Waiting for the proxy..."
+$ready = $false
+for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
+    try { Invoke-RestMethod -Uri 'http://localhost:7000/proxy/health' -TimeoutSec 2 | Out-Null; $ready = $true }
+    catch { Start-Sleep -Seconds 1 }
+}
+if (-not $ready) { throw "The proxy did not answer on http://localhost:7000" }
+
+$env:LOAD_RESULTS_DIR = $out
+dotnet run --project tools/LoadTest -c Release -- --scenarios | Tee-Object -FilePath "$out/console.txt"
+$loadExit = $LASTEXITCODE
+
+git rev-parse HEAD | Out-File -Encoding utf8 "$out/commit.txt"
+docker compose ps | Out-File -Encoding utf8 "$out/stack.txt"
+docker compose logs --no-color --timestamps proxy dw-1 dw-2 dw-3 | Out-File -Encoding utf8 "$out/docker-logs.txt"
+docker compose cp proxy:/app/data/proxy.log "$out/proxy.log"
+foreach ($node in 'dw-1', 'dw-2', 'dw-3') {
+    docker compose cp "${node}:/app/data/$node.log" "$out/$node.log"
+}
+
+if ($loadExit -ne 0) { Write-Host "LoadTest exited with $loadExit, see $out/console.txt" }
+Write-Host "Evidence written to $out"

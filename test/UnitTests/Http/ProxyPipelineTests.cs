@@ -460,6 +460,37 @@ namespace UnitTests.Http
             Assert.Equal(0, proxy.Metrics.Read(ProxyEvent.RetrySuppressed));
         }
 
+        // The evidence runs compare the same stack with and without the cache, switched
+        // through PUT /proxy/admin/cache.
+        [Fact]
+        public async Task WithTheCacheSwitchedOffEveryReadReachesANode()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
+            await proxy.GetAsync(CachedPath);
+            proxy.Cache.Enabled = false;
+
+            ProxyResponse first = await proxy.GetAsync(CachedPath);
+            ProxyResponse second = await proxy.GetAsync(CachedPath);
+
+            Assert.False(first.FromCache);
+            Assert.False(second.FromCache);
+            Assert.Equal(3, proxy.Handler.CallsTo("dw-1:7001"));
+            Assert.Equal(0, proxy.Cache.Count);
+        }
+
+        [Fact]
+        public async Task SwitchingTheCacheBackOnCachesAgain()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
+            proxy.Cache.Enabled = false;
+            await proxy.GetAsync(CachedPath);
+            proxy.Cache.Enabled = true;
+
+            await proxy.GetAsync(CachedPath);
+
+            Assert.True((await proxy.GetAsync(CachedPath)).FromCache);
+        }
+
         private static async Task WaitUntilAsync(Func<bool> condition)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

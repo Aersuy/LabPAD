@@ -27,8 +27,10 @@ namespace LoadTest
             Console.WriteLine();
             Console.WriteLine("-- proxy side --");
             Console.WriteLine($"cache         {metrics.CacheHits} hits / {metrics.CacheMisses} misses" +
-                $" (ratio {metrics.CacheHitRatio.ToString("P1", CultureInfo.InvariantCulture)}), {metrics.CacheInvalidations} invalidations");
-            Console.WriteLine($"upstream      {metrics.UpstreamAttempts} attempts, {metrics.UpstreamFailures} failures, {metrics.Retries} retries");
+                $" (ratio {metrics.CacheHitRatio.ToString("P1", CultureInfo.InvariantCulture)}), {metrics.CacheInvalidations} invalidations, {metrics.CacheStoresSkipped} stores skipped");
+            Console.WriteLine($"upstream      {metrics.UpstreamAttempts} attempts, {metrics.UpstreamFailures} failures, {metrics.Retries} retries, {metrics.RetriesSuppressed} not retried");
+            Console.WriteLine($"clients       {metrics.ClientConnectionsAccepted} connections accepted, {metrics.ClientConnectionsOpen} open, " +
+                $"{metrics.RequestsPerClientConnection.ToString("F1", CultureInfo.InvariantCulture)} requests per connection");
             Console.WriteLine($"shed          {metrics.BreakerShortCircuits} short circuited, {metrics.BulkheadRejections} rejected, {metrics.FailedRequests} failed");
             WriteLatency("proxy end to end", metrics.EndToEnd);
             foreach (UpstreamStateResource upstream in metrics.Upstreams)

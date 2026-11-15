@@ -27,7 +27,10 @@ namespace ReverseProxy.Configuration
             services.AddSingleton(logger);
             services.AddSingleton(clock);
             services.AddSingleton(new ProxyMetrics(settings.LatencyWindowSize));
-            services.AddSingleton(new ResponseCache(settings.CacheTimeToLive, settings.CacheMaxEntries, clock));
+            services.AddSingleton(new ResponseCache(settings.CacheTimeToLive, settings.CacheMaxEntries, clock)
+            {
+                Enabled = settings.CacheEnabled,
+            });
             services.AddSingleton(BuildPool(settings, clock));
             services.AddSingleton(CreateUpstreamClient(settings));
             services.AddSingleton<MetricsReporter>();

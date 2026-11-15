@@ -29,6 +29,10 @@ namespace ReverseProxy.Caching
         // any reply read in the meantime could be the old value.
         private long _noStoreUntilTicks;
 
+        // Switched at runtime by PUT /proxy/admin/cache, so the same running stack can be
+        // measured with and without the cache. Off means every read goes to a node.
+        private volatile bool _enabled = true;
+
         public ResponseCache(TimeSpan timeToLive, int maxEntries, TimeProvider clock)
         {
             if (timeToLive <= TimeSpan.Zero)
@@ -51,10 +55,23 @@ namespace ReverseProxy.Caching
         // Read it before forwarding a cacheable request and hand it back to Store.
         public long Generation => Interlocked.Read(ref _generation);
 
+        public bool Enabled
+        {
+            get => _enabled;
+            set
+            {
+                _enabled = value;
+                if (!value)
+                {
+                    Clear();
+                }
+            }
+        }
+
         public bool TryGet(CacheKey key, out ProxyResponse? response)
         {
             response = null;
-            if (!_entries.TryGetValue(key, out CacheEntry? entry))
+            if (!_enabled || !_entries.TryGetValue(key, out CacheEntry? entry))
             {
                 return false;
             }
@@ -77,7 +94,7 @@ namespace ReverseProxy.Caching
         public bool Store(CacheKey key, ProxyResponse response, long observedGeneration)
         {
             ArgumentNullException.ThrowIfNull(response);
-            if (observedGeneration != Generation || IsHoldingOff())
+            if (!_enabled || observedGeneration != Generation || IsHoldingOff())
             {
                 return false;
             }
@@ -110,6 +127,12 @@ namespace ReverseProxy.Caching
                 }
             }
             return removed;
+        }
+
+        public void Clear()
+        {
+            Interlocked.Increment(ref _generation);
+            _entries.Clear();
         }
 
         private bool IsHoldingOff() => _clock.GetUtcNow().UtcTicks < Interlocked.Read(ref _noStoreUntilTicks);
