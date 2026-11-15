@@ -14,6 +14,11 @@ namespace receiversHttp
         private readonly DeliveryProcessor _processor;
         private readonly FileLogger _logger;
 
+        // Kept until a pull gets a reply. If the reply is lost, the next pull repeats
+        // this id and the warehouse hands back the deliveries it leased, instead of
+        // leaving them leased to nobody until the lease expires.
+        private Guid _pullId = Guid.CreateVersion7();
+
         public HttpReceiver(
             WarehouseClient warehouse, ReceiverSettings settings, DeliveryProcessor processor, FileLogger logger)
         {
@@ -86,7 +91,10 @@ namespace receiversHttp
         {
             try
             {
-                return await _warehouse.PullDeliveriesAsync(_settings.Name, _settings.BatchSize, ct);
+                DeliveryBatchResource batch = await _warehouse.PullDeliveriesAsync(
+                    _settings.Name, _settings.BatchSize, _pullId, ct);
+                _pullId = Guid.CreateVersion7();
+                return batch;
             }
             catch (Exception ex) when (ex is WarehouseRequestException or HttpRequestException or TaskCanceledException)
             {

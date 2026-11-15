@@ -16,6 +16,10 @@ namespace db_service.Models
         public int Attempts { get; set; }
         public DateTime NextAttemptAt { get; set; }
         public string? LastError { get; set; }
+        // Identifies the pull request that leased this delivery (HTTP part only). A pull
+        // repeated with the same id gets the same deliveries back instead of new ones,
+        // which makes the pull safe to retry. Null when leased without one (gRPC part).
+        public Guid? LeaseId { get; set; }
         public MessageDbModel Message { get; set; } = null!;
     }
 }

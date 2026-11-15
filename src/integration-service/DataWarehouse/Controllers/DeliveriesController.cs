@@ -23,11 +23,15 @@ namespace DataWarehouse.Controllers
             _state = state;
         }
 
+        // pullId (optional) makes the pull safe to repeat: the same id gets the same
+        // leased deliveries back, without spending another attempt.
         [HttpGet]
-        public async Task<ActionResult<DeliveryBatchResource>> Get(string receiverName, [FromQuery] int? limit)
+        public async Task<ActionResult<DeliveryBatchResource>> Get(
+            string receiverName, [FromQuery] int? limit, [FromQuery] string? pullId)
         {
             PageRequest page = PageRequest.Create(0, limit);
-            return Ok(await _leases.LeaseAsync(ReceiverId(receiverName), page.Limit));
+            Guid? pull = string.IsNullOrEmpty(pullId) ? null : MessageResourceMapper.ParseId(pullId, "pullId");
+            return Ok(await _leases.LeaseAsync(ReceiverId(receiverName), page.Limit, pull));
         }
 
         [HttpPost("{messageId}/ack")]

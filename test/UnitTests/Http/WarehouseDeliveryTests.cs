@@ -148,6 +148,74 @@ namespace UnitTests.Http
             Assert.Empty(second.Items);
         }
 
+        // The reply of a pull can be lost (proxy timeout, retry on another node). The
+        // same pullId gets the same deliveries back and spends no further attempt, so a
+        // lost reply neither strands the deliveries until the lease expires nor pushes
+        // them towards the dead letter state.
+        [Fact]
+        public async Task APullRepeatedWithTheSamePullIdGetsTheSameDeliveriesWithoutSpendingAnAttempt()
+        {
+            await using WarehouseServerFixture warehouse = await WarehouseServerFixture.StartAsync();
+            WarehouseClient client = warehouse.TypedClient();
+            await client.PutSubscriptionAsync("alice", [Subject], default);
+            MessageResource message = NewMessage("hello");
+            await client.PutMessageAsync(message, default);
+            Guid pullId = Guid.CreateVersion7();
+
+            DeliveryBatchResource first = await client.PullDeliveriesAsync("alice", 10, pullId, default);
+            DeliveryBatchResource repeated = await client.PullDeliveriesAsync("alice", 10, pullId, default);
+
+            Assert.Equal(message.MessageId, Assert.Single(first.Items).Message.MessageId);
+            DeliveryResource again = Assert.Single(repeated.Items);
+            Assert.Equal(message.MessageId, again.Message.MessageId);
+            Assert.Equal(1, again.Attempt);
+            DeliveryStatusListResource statuses = await client.GetDeliveryStatusesAsync(
+                Guid.Parse(message.MessageId), default);
+            Assert.Equal(1, Assert.Single(statuses.Items).Attempts);
+        }
+
+        [Fact]
+        public async Task ADifferentPullIdDoesNotGetTheDeliveriesLeasedToAnotherPull()
+        {
+            await using WarehouseServerFixture warehouse = await WarehouseServerFixture.StartAsync();
+            WarehouseClient client = warehouse.TypedClient();
+            await client.PutSubscriptionAsync("alice", [Subject], default);
+            await client.PutMessageAsync(NewMessage("hello"), default);
+
+            await client.PullDeliveriesAsync("alice", 10, Guid.CreateVersion7(), default);
+            DeliveryBatchResource other = await client.PullDeliveriesAsync("alice", 10, Guid.CreateVersion7(), default);
+
+            Assert.Empty(other.Items);
+        }
+
+        // A repeated pull returns what it already holds and fills the remaining room with
+        // new leases, so a message published in between is not left out.
+        [Fact]
+        public async Task ARepeatedPullAlsoLeasesWhatBecameDueSince()
+        {
+            await using WarehouseServerFixture warehouse = await WarehouseServerFixture.StartAsync();
+            WarehouseClient client = warehouse.TypedClient();
+            await client.PutSubscriptionAsync("alice", [Subject], default);
+            await client.PutMessageAsync(NewMessage("first"), default);
+            Guid pullId = Guid.CreateVersion7();
+            await client.PullDeliveriesAsync("alice", 10, pullId, default);
+            await client.PutMessageAsync(NewMessage("second"), default);
+
+            DeliveryBatchResource repeated = await client.PullDeliveriesAsync("alice", 10, pullId, default);
+
+            Assert.Equal(2, repeated.Items.Count);
+        }
+
+        [Fact]
+        public async Task AMalformedPullIdIsRejected()
+        {
+            await using WarehouseServerFixture warehouse = await WarehouseServerFixture.StartAsync();
+
+            HttpResponseMessage reply = await warehouse.Client.GetAsync("/subscriptions/alice/deliveries?pullId=abc");
+
+            Assert.Equal(HttpStatusCode.BadRequest, reply.StatusCode);
+        }
+
         [Fact]
         public async Task AnAcknowledgedMessageIsNeverDeliveredAgain()
         {

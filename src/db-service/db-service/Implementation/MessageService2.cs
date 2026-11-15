@@ -7,6 +7,7 @@ using shared.Enums;
 using shared.Models;
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Runtime.InteropServices.Marshalling;
 using System.Text;
@@ -125,7 +126,9 @@ namespace db_service.Implementation
             await using var db = await _contextFactory.CreateDbContextAsync();
             return await db.Deliveries.Where(d => d.MessageId == messageId && d.ReceiverId == receiverId && d.Status == DeliveryStatus.Pending)
                 .ExecuteUpdateAsync(d => d.SetProperty(delivery => delivery.LastError, reason)
-                .SetProperty(delivery => delivery.NextAttemptAt, nextAttemptAt));
+                .SetProperty(delivery => delivery.NextAttemptAt, nextAttemptAt)
+                // The lease ended with the nack: a replayed pull must not get it back early
+                .SetProperty(delivery => delivery.LeaseId, (Guid?)null));
         }
         /// <summary>
         /// IDEMPOTENT
@@ -161,6 +164,38 @@ namespace db_service.Implementation
                 .ExecuteUpdateAsync(d => d.SetProperty(delivery => delivery.NextAttemptAt, nextAttemptAt)
                 .SetProperty(delivery => delivery.Attempts, delivery => delivery.Attempts + 1));
         }
+        /// <summary>
+        /// ATOMIC
+        /// ONLY WORKS WHEN STATUS IS PENDING AND THE DELIVERY IS DUE
+        /// RecordAttemptAsync plus the id of the pull request that took the lease
+        /// </summary>
+        public async Task<int> ClaimLeaseAsync(Guid messageId, Guid receiverId, DateTime now, DateTime leaseUntil, Guid leaseId)
+        {
+            await using var db = await _contextFactory.CreateDbContextAsync();
+            return await db.Deliveries.Where(d => d.MessageId == messageId && d.ReceiverId == receiverId && d.Status == DeliveryStatus.Pending
+                                             && d.NextAttemptAt <= now)
+                .ExecuteUpdateAsync(d => d.SetProperty(delivery => delivery.NextAttemptAt, leaseUntil)
+                .SetProperty(delivery => delivery.Attempts, delivery => delivery.Attempts + 1)
+                .SetProperty(delivery => delivery.LeaseId, (Guid?)leaseId));
+        }
+
+        /// <summary>
+        /// READ ONLY
+        /// The deliveries a previous pull with the same id leased and whose lease is still running
+        /// </summary>
+        public async Task<List<DueDelivery>> GetLeasedDeliveriesAsync(Guid receiverId, Guid leaseId, DateTime now, int batchSize)
+        {
+            Guid? lease = leaseId;
+            await using var db = await _contextFactory.CreateDbContextAsync();
+            return await db.Deliveries
+                .Where(d => d.Status == DeliveryStatus.Pending && d.ReceiverId == receiverId
+                            && d.LeaseId == lease && d.NextAttemptAt > now)
+                .OrderBy(d => d.NextAttemptAt)
+                .Take(batchSize)
+                .Select(d => new DueDelivery(d.MessageId, d.ReceiverId, d.Attempts))
+                .ToListAsync();
+        }
+
         public async Task<bool> MessageExistsAsync(Guid messageId)
         {
             await using var db = await _contextFactory.CreateDbContextAsync();
@@ -188,6 +223,23 @@ namespace db_service.Implementation
         {
             await using var db = await _contextFactory.CreateDbContextAsync();
             await db.Database.EnsureCreatedAsync();
+            await AddLeaseColumnIfMissingAsync(db);
+        }
+
+        // EnsureCreated does not touch a database that already exists, so a store created
+        // before Deliveries.LeaseId existed (a docker volume from an older build) gets the
+        // column here. A fresh database already has it and SQLite reports a duplicate.
+        private const string AddLeaseColumnSql = "ALTER TABLE \"Deliveries\" ADD COLUMN \"LeaseId\" TEXT NULL";
+
+        private static async Task AddLeaseColumnIfMissingAsync(BrokerDbContext db)
+        {
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync(AddLeaseColumnSql);
+            }
+            catch (DbException ex) when (ex.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase))
+            {
+            }
         }
 
         // LAB 2 METHODS

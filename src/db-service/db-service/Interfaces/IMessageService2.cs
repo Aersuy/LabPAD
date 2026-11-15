@@ -15,6 +15,10 @@ namespace db_service.Interfaces
         Task<List<DueDelivery>> GetDueDeliveriesAsync(DateTime now, IReadOnlyCollection<Guid> connectedReceiverIds, int batchSize);
         Task<MessageEnvelope?> LoadEnvelopeAsync(Guid messageId);
         Task<int> RecordAttemptAsync(Guid messageId, Guid receiverId, DateTime now, DateTime nextAttemptAt);
+        // Same claim as RecordAttemptAsync, also recording which pull request took the lease.
+        Task<int> ClaimLeaseAsync(Guid messageId, Guid receiverId, DateTime now, DateTime leaseUntil, Guid leaseId);
+        // Deliveries still leased to this receiver by the pull request leaseId.
+        Task<List<DueDelivery>> GetLeasedDeliveriesAsync(Guid receiverId, Guid leaseId, DateTime now, int batchSize);
         Task UpsertSubscriptionAsync(Guid receiverId, string name, IReadOnlyCollection<string> subjects);
 
 

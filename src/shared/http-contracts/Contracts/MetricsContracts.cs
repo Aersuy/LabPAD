@@ -38,6 +38,7 @@ namespace http_contracts.Contracts
         public long UpstreamAttempts { get; set; }
         public long UpstreamFailures { get; set; }
         public long Retries { get; set; }
+        public long RetriesSuppressed { get; set; }
         public long BreakerShortCircuits { get; set; }
         public long BulkheadRejections { get; set; }
         public long FailedRequests { get; set; }
