@@ -11,6 +11,9 @@ namespace ReverseProxy.Configuration
         public required string LogPath { get; init; }
         public required IReadOnlyList<UpstreamDescriptor> Upstreams { get; init; }
 
+        // Initial state of the cache; it can also be switched at runtime through
+        // PUT /proxy/admin/cache, which is how the evidence runs compare with and without.
+        public required bool CacheEnabled { get; init; }
         public required TimeSpan CacheTimeToLive { get; init; }
         public required int CacheMaxEntries { get; init; }
 
@@ -47,6 +50,7 @@ namespace ReverseProxy.Configuration
                 BindPort = environment.Integer("PROXY_BIND_PORT", 7000),
                 LogPath = environment.Text("PROXY_LOG_PATH", "proxy.log"),
                 Upstreams = ParseUpstreams(environment.List("PROXY_UPSTREAMS")),
+                CacheEnabled = ParseSwitch(environment.Text("PROXY_CACHE_ENABLED", "true"), "PROXY_CACHE_ENABLED"),
                 CacheTimeToLive = environment.Milliseconds("PROXY_CACHE_TTL_MS", TimeSpan.FromSeconds(5)),
                 CacheMaxEntries = environment.Integer("PROXY_CACHE_MAX_ENTRIES", 1000),
                 UpstreamTimeout = environment.Milliseconds("PROXY_UPSTREAM_TIMEOUT_MS", TimeSpan.FromSeconds(2)),
@@ -63,6 +67,15 @@ namespace ReverseProxy.Configuration
                 LatencyWindowSize = environment.Integer("PROXY_LATENCY_WINDOW", 4096),
                 MaxBodyBytes = environment.Integer("PROXY_MAX_BODY_BYTES", 2 * 1024 * 1024),
             };
+        }
+
+        private static bool ParseSwitch(string value, string name)
+        {
+            if (!bool.TryParse(value.Trim(), out bool parsed))
+            {
+                throw new InvalidDataException($"{name} must be true or false, not '{value}'");
+            }
+            return parsed;
         }
 
         private static IPAddress ParseIp(string value)

@@ -120,6 +120,7 @@ namespace UnitTests.Http
         {
             Handler = handler;
             Metrics = metrics;
+            Cache = cache;
             Pool = pool;
             Clock = clock;
             Pipeline = pipeline;
@@ -129,6 +130,7 @@ namespace UnitTests.Http
 
         public StubUpstreamHandler Handler { get; }
         public ProxyMetrics Metrics { get; }
+        public ResponseCache Cache { get; }
         public UpstreamPool Pool { get; }
         public ManualTimeProvider Clock { get; }
         public IRequestForwarder Pipeline { get; }

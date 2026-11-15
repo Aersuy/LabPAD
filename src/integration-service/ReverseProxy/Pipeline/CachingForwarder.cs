@@ -30,7 +30,7 @@ namespace ReverseProxy.Pipeline
             {
                 return await ForwardAndInvalidateAsync(request, ct);
             }
-            if (!CachePolicy.IsCacheable(request))
+            if (!_cache.Enabled || !CachePolicy.IsCacheable(request))
             {
                 return await _inner.ForwardAsync(request, ct);
             }

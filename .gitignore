@@ -365,3 +365,6 @@ FodyWeavers.xsd
 
 # Claude Code project instructions, local to this machine
 CLAUDE.md
+
+# Evidence of the part 3 measurements: the logs of a run are committed on purpose
+!doc/results/**/*.log

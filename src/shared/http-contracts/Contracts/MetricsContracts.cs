@@ -24,6 +24,16 @@ namespace http_contracts.Contracts
         public LatencySummaryResource Latency { get; set; } = new();
     }
 
+    // GET and PUT /proxy/admin/cache: switches the proxy cache on or off at runtime, so
+    // the same running stack can be measured with and without it. Only Enabled is read
+    // from a PUT body.
+    public class CacheSettingsResource
+    {
+        public bool Enabled { get; set; }
+        public long Entries { get; set; }
+        public double TimeToLiveMs { get; set; }
+    }
+
     // Reply of GET /metrics on the proxy: the numbers that show whether the
     // degradation stayed controlled while an upstream was slow or down.
     public class ProxyMetricsResource
