@@ -35,6 +35,7 @@ namespace ReverseProxy.Metrics
                 UpstreamAttempts = _metrics.Read(ProxyEvent.UpstreamAttempt),
                 UpstreamFailures = _metrics.Read(ProxyEvent.UpstreamFailure),
                 Retries = _metrics.Read(ProxyEvent.Retry),
+                RetriesSuppressed = _metrics.Read(ProxyEvent.RetrySuppressed),
                 BreakerShortCircuits = _metrics.Read(ProxyEvent.BreakerShortCircuit),
                 BulkheadRejections = _metrics.Read(ProxyEvent.BulkheadRejection),
                 FailedRequests = _metrics.Read(ProxyEvent.FailedRequest),

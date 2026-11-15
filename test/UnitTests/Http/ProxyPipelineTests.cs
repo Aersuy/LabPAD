@@ -10,9 +10,11 @@ namespace UnitTests.Http
     // the policies that keep the degradation controlled when a node misbehaves.
     public class ProxyPipelineTests
     {
-        // Pulling deliveries is deliberately not cacheable, so it is the path to use
-        // when a test needs every request to reach an upstream.
-        private const string UncachedPath = "/subscriptions/alice/deliveries";
+        // A safe read outside the cache allowlist, so it is the path to use when a test
+        // needs every request to reach an upstream and be retried like any read.
+        // (Pulling deliveries is not cached either, but it leases: see the pull tests.)
+        private const string UncachedPath = "/health";
+        private const string DeliveryPullPath = "/subscriptions/alice/deliveries";
         private const string CachedPath = "/messages";
 
         private static string Body(ProxyResponse response) => Encoding.UTF8.GetString(response.Body);
@@ -27,7 +29,7 @@ namespace UnitTests.Http
 
             Assert.Equal(200, response.StatusCode);
             Assert.Equal("""{"items":[]}""", Body(response));
-            Assert.Contains("dw-1:7001 GET /subscriptions/alice/deliveries?limit=5", proxy.Handler.Calls);
+            Assert.Contains("dw-1:7001 GET /health?limit=5", proxy.Handler.Calls);
         }
 
         [Fact]
@@ -393,6 +395,71 @@ namespace UnitTests.Http
             Assert.Equal(1, proxy.Metrics.Read(ProxyEvent.CacheStoreSkipped));
         }
 
+        // The attempt timed out, but the node may have leased the deliveries before the
+        // proxy gave up. A blind retry would lease other ones on the next node and leave
+        // these leased to nobody, so the pull is answered with a refusal instead and the
+        // receiver repeats it itself.
+        [Fact]
+        public async Task ADeliveryPullWithoutAPullIdIsNotRetriedAfterATimeout()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().With("PROXY_UPSTREAM_TIMEOUT_MS", "100").Build();
+            proxy.Handler.Respond("dw-1:7001", UpstreamBehavior.Hang());
+            proxy.Handler.Respond("dw-2:7001", UpstreamBehavior.Ok("""{"items":[]}"""));
+
+            ProxyResponse response = await proxy.GetAsync(DeliveryPullPath, "limit=5");
+
+            Assert.Equal(503, response.StatusCode);
+            Assert.Equal(0, proxy.Handler.CallsTo("dw-2:7001"));
+            Assert.Equal(1, proxy.Metrics.Read(ProxyEvent.RetrySuppressed));
+        }
+
+        [Fact]
+        public async Task ADeliveryPullWithoutAPullIdIsNotRetriedAfterAServerError()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().Build();
+            proxy.Handler.Respond("dw-1:7001", UpstreamBehavior.ServerError());
+
+            ProxyResponse response = await proxy.GetAsync(DeliveryPullPath);
+
+            Assert.Equal(500, response.StatusCode);
+            Assert.Equal(0, proxy.Handler.CallsTo("dw-2:7001"));
+        }
+
+        // With a pullId the warehouse recognises the repeat and hands back the same
+        // deliveries, so the pull fails over like any other read.
+        [Fact]
+        public async Task ADeliveryPullWithAPullIdFailsOverLikeAnyOtherRead()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().With("PROXY_UPSTREAM_TIMEOUT_MS", "100").Build();
+            proxy.Handler.Respond("dw-1:7001", UpstreamBehavior.Hang());
+            proxy.Handler.Respond("dw-2:7001", UpstreamBehavior.Ok("""{"items":[]}"""));
+
+            ProxyResponse response = await proxy.GetAsync(
+                DeliveryPullPath, "limit=5&pullId=0194f0c0-0000-7000-8000-0000000000aa");
+
+            Assert.Equal(200, response.StatusCode);
+            Assert.Equal("dw-2", response.UpstreamName);
+            Assert.Equal(0, proxy.Metrics.Read(ProxyEvent.RetrySuppressed));
+        }
+
+        // An open breaker refuses inside the proxy: the request never reached the node,
+        // so even a pull without a pullId moves on to the next one.
+        [Fact]
+        public async Task ADeliveryPullStillMovesOnWhenTheBreakerRefused()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().With("PROXY_BREAKER_FAILURES", "1").Build();
+            proxy.Handler.Respond("dw-1:7001", UpstreamBehavior.ServerError());
+            proxy.Handler.Respond("dw-2:7001", UpstreamBehavior.Ok("""{"items":[]}"""));
+            await proxy.GetAsync(UncachedPath);       // starts at dw-1 and opens its breaker
+            await proxy.GetAsync(DeliveryPullPath);   // starts at dw-2
+
+            ProxyResponse response = await proxy.GetAsync(DeliveryPullPath); // starts at dw-1 again
+
+            Assert.Equal(200, response.StatusCode);
+            Assert.Equal("dw-2", response.UpstreamName);
+            Assert.Equal(0, proxy.Metrics.Read(ProxyEvent.RetrySuppressed));
+        }
+
         private static async Task WaitUntilAsync(Func<bool> condition)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -407,8 +474,8 @@ namespace UnitTests.Http
         {
             using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
 
-            await proxy.GetAsync(UncachedPath);
-            ProxyResponse second = await proxy.GetAsync(UncachedPath);
+            await proxy.GetAsync(DeliveryPullPath);
+            ProxyResponse second = await proxy.GetAsync(DeliveryPullPath);
 
             Assert.False(second.FromCache);
             Assert.Equal(2, proxy.Handler.CallsTo("dw-1:7001"));

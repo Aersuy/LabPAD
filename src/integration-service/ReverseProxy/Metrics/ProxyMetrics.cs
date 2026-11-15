@@ -14,6 +14,8 @@ namespace ReverseProxy.Metrics
         UpstreamAttempt,
         UpstreamFailure,
         Retry,
+        // A failed attempt that was not retried because the request leases (see RetryPolicy).
+        RetrySuppressed,
         BreakerShortCircuit,
         BulkheadRejection,
         FailedRequest,

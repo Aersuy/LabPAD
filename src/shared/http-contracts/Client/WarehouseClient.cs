@@ -54,8 +54,20 @@ namespace http_contracts.Client
                 ct);
 
         public Task<DeliveryBatchResource> PullDeliveriesAsync(string receiverName, int limit, CancellationToken ct) =>
-            SendAsync<DeliveryBatchResource>(
-                HttpMethod.Get, $"{DeliveriesUri(receiverName)}?limit={limit}", (object?)null, ct);
+            PullDeliveriesAsync(receiverName, limit, null, ct);
+
+        // Repeating a pull with the same pullId returns the deliveries it leased instead
+        // of new ones, so a pull whose reply was lost can be retried without losing them.
+        public Task<DeliveryBatchResource> PullDeliveriesAsync(
+            string receiverName, int limit, Guid? pullId, CancellationToken ct)
+        {
+            string uri = $"{DeliveriesUri(receiverName)}?limit={limit}";
+            if (pullId is Guid id)
+            {
+                uri += $"&pullId={id}";
+            }
+            return SendAsync<DeliveryBatchResource>(HttpMethod.Get, uri, (object?)null, ct);
+        }
 
         public Task<AckResultResource> AcknowledgeAsync(string receiverName, Guid messageId, CancellationToken ct) =>
             SendAsync<AckResultResource>(
