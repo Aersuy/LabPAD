@@ -107,6 +107,14 @@ nimic inca un TTL, pentru ca nodul o poate aplica tarziu (ADR 0004). Raspunsul p
 si `X-Proxy-Upstream: <nod>`. Cache-ul poate fi oprit si pornit la runtime cu `PUT /proxy/admin/cache`
 (`{"enabled": false}`), ca aceeasi stiva sa fie masurata cu si fara cache.
 
+Intrarile stau in **Redis** (`PROXY_REDIS`, serviciul `redis` din compose), nu in memoria procesului, deci
+cache-ul si invalidarea sunt comune tuturor instantelor de proxy (ADR 0008). Generatia face parte din cheie,
+deci o invalidare e un `INCR` plus `UNLINK` pe generatia precedenta, iar fiecare operatie e un script Lua,
+ca verificarea generatiei si scrierea sa fie atomice. Evictia o face Redis (`maxmemory`, `allkeys-lru`).
+Daca Redis nu raspunde, cache-ul se da la o parte: fiecare citire e servita de un nod, apelurile nereusite
+se numara in `CacheBackendErrors` si proxy-ul merge inainte; o **invalidare** nereusita se logheaza ca
+`Error`, fiind singurul caz in care alta instanta ar putea tine inca valoarea veche.
+
 **Load balancing.** Round robin: fiecare cerere porneste de la nodul urmator, iar restul rotatiei e ordinea de
 failover, deci un nod picat costa doar prima incercare.
 
@@ -139,8 +147,9 @@ conexiunile HTTP/1.1 persistente (keep-alive, `PROXY_CLIENT_KEEPALIVE_MS`, 130 s
 `HttpClient` pooled care le refoloseste; `/metrics` arata `ClientConnectionsAccepted`, `ClientConnectionsOpen`
 si `RequestsPerClientConnection`, iar un raport mult peste 1 arata ca o conexiune duce multe cereri. Spre
 noduri: un singur `HttpClient` cu `SocketsHttpHandler` pooled, deci conexiunile TCP spre DW sunt pastrate si
-reutilizate, nu redeschise la fiecare cerere. Redis nu e folosit: exista un singur proxy, iar nodurile DW nu
-au stare legata de un client, deci nu exista "conexiuni" de pastrat intr-un store extern.
+reutilizate, nu redeschise la fiecare cerere. Redis **nu** stocheaza conexiuni - o conexiune TCP nu se poate
+muta intr-un store extern, iar nodurile DW nu au stare legata de un client - ci raspunsurile din cache, acolo
+unde aduce ceva real: cache si invalidare comune mai multor instante de proxy (ADR 0008).
 
 **Detectia nodurilor cazute (ADR 0006)** e pasiva: breaker-ul fiecarui nod se deschide din esecurile reale.
 Proxy-ul **nu** interogheaza `GET /health` si nici docker-compose nu are healthcheck; `/health` e o sonda
@@ -154,7 +163,7 @@ raspunsul lor, nu unul inventat.
 
 `GET /metrics` (JSON sau XML) da, pentru o fereastra de ultimele `PROXY_LATENCY_WINDOW` cereri:
 latenta end-to-end si cea a cache hit-urilor, plus `CacheHits`, `CacheMisses`, `CacheInvalidations`,
-`CacheStoresSkipped`, `UpstreamAttempts`, `UpstreamFailures`, `Retries`, `RetriesSuppressed`,
+`CacheStoresSkipped`, `CacheBackendErrors`, `UpstreamAttempts`, `UpstreamFailures`, `Retries`, `RetriesSuppressed`,
 `BreakerShortCircuits`, `BulkheadRejections`, `FailedRequests`, conexiunile clientilor si, per nod, starea
 breaker-ului, cereri in zbor si distributia lui de latente.
 
@@ -245,7 +254,8 @@ DW: `DW_NODE_NAME`, `DW_BIND_IP`, `DW_BIND_PORT`, `DW_DB_PATH`, `DW_LOG_PATH`, `
 `DW_MAX_ATTEMPTS`, `DW_MAX_BATCH`, `DW_RETRY_DELAY_MS`.
 
 Proxy: `PROXY_BIND_IP`, `PROXY_BIND_PORT`, `PROXY_LOG_PATH`, `PROXY_UPSTREAMS` (`nume=adresa`, separate prin virgula),
-`PROXY_CACHE_TTL_MS`, `PROXY_CACHE_MAX_ENTRIES`, `PROXY_UPSTREAM_TIMEOUT_MS`, `PROXY_MAX_ATTEMPTS`,
+`PROXY_CACHE_TTL_MS`, `PROXY_REDIS` (implicit `redis:6379`), `PROXY_REDIS_PREFIX` (implicit `proxy:cache`),
+`PROXY_REDIS_TIMEOUT_MS` (implicit 200), `PROXY_UPSTREAM_TIMEOUT_MS`, `PROXY_MAX_ATTEMPTS`,
 `PROXY_BACKOFF_BASE_MS`, `PROXY_BACKOFF_MAX_MS`, `PROXY_JITTER_FRACTION`, `PROXY_BREAKER_FAILURES`,
 `PROXY_BREAKER_OPEN_MS`, `PROXY_BULKHEAD_CAPACITY`, `PROXY_BULKHEAD_WAIT_MS`, `PROXY_LATENCY_WINDOW`,
 `PROXY_MAX_BODY_BYTES`, `PROXY_CACHE_ENABLED` (`true`/`false`), `PROXY_CLIENT_KEEPALIVE_MS`,
