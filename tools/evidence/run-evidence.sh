@@ -9,6 +9,12 @@
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
+# Stop at once if a tool is missing, instead of waiting for a proxy that never started.
+for tool in docker dotnet curl; do
+  command -v "$tool" >/dev/null || { echo "'$tool' was not found, install it and run again"; exit 1; }
+done
+docker info >/dev/null 2>&1 || { echo "Docker is installed but not running, start it and run again"; exit 1; }
+
 out="doc/results/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 
