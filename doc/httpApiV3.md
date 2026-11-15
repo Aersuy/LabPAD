@@ -30,7 +30,7 @@ conditia ca load balancing-ul sa fie transparent pentru client.
 | `POST` | `/subscriptions/{name}/deliveries/{id}/nack` | receiver | respinge (`retryable` true/false) |
 | `POST` | `/subscriptions/{name}/deliveries/{id}/extend` | receiver | prelungeste lease-ul |
 | `GET` | `/messages/{messageId}/deliveries` | nodul sursa | **pull-request**: ce s-a intamplat cu mesajul trimis |
-| `GET` | `/health` | proxy, docker | starea nodului |
+| `GET` | `/health` | operator (curl) | starea nodului; proxy-ul **nu** o interogheaza si docker-compose nu are healthcheck, vezi ADR 0006 |
 | `GET`/`POST` | `/admin/fault` | demo | face nodul lent / indisponibil |
 
 Partea 2 impingea livrarile pe un stream deschis. Peste HTTP receiverul **trage** livrarile prin

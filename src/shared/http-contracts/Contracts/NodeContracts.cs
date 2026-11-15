@@ -1,6 +1,9 @@
 namespace http_contracts.Contracts
 {
-    // Reply of GET /health on a warehouse node, polled by the proxy and by docker.
+    // Reply of GET /health on a warehouse node. It is a manual probe (curl, scripts):
+    // the proxy does not poll it and docker-compose defines no healthcheck. The proxy
+    // detects a failing node passively, from the real traffic, through the circuit
+    // breaker of that node (see doc/adr/0006-detectie-pasiva-a-nodurilor.md).
     public class HealthResource
     {
         public string Node { get; set; } = string.Empty;
