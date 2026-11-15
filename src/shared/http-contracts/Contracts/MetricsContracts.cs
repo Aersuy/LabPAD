@@ -48,6 +48,9 @@ namespace http_contracts.Contracts
         public long CacheMisses { get; set; }
         public long CacheInvalidations { get; set; }
         public long CacheStoresSkipped { get; set; }
+        // Cache operations the backend (Redis) did not answer. While it is unreachable
+        // every read is answered by a node, so this number explains a lost hit ratio.
+        public long CacheBackendErrors { get; set; }
         public long CachedEntries { get; set; }
         public double CacheHitRatio { get; set; }
         public long UpstreamAttempts { get; set; }

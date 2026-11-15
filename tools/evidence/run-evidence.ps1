@@ -2,9 +2,9 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools/evidence/run-evidence.ps1
 #
-# Recreates the warehouse nodes and the proxy (fresh metrics and logs), runs every
-# LoadTest scenario (dw-1 healthy / slow / unavailable, each with and without the proxy
-# cache) and collects into doc/results/<timestamp>/:
+# Recreates the warehouse nodes, Redis and the proxy (fresh metrics, logs and cache),
+# runs every LoadTest scenario (dw-1 healthy / slow / unavailable, each with and without
+# the proxy cache) and collects into doc/results/<timestamp>/:
 #   summary.md, summary.csv     the comparison table
 #   <scenario>.json             client percentiles + proxy counters per scenario
 #   console.txt                 what LoadTest printed
@@ -30,7 +30,7 @@ $out = "doc/results/$stamp"
 New-Item -ItemType Directory -Force $out | Out-Null
 
 Write-Host "Starting a fresh stack..."
-docker compose up -d --build --force-recreate dw-1 dw-2 dw-3 proxy
+docker compose up -d --build --force-recreate redis dw-1 dw-2 dw-3 proxy
 if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
 
 Write-Host "Waiting for the proxy..."
@@ -47,7 +47,7 @@ $loadExit = $LASTEXITCODE
 
 git rev-parse HEAD | Out-File -Encoding utf8 "$out/commit.txt"
 docker compose ps | Out-File -Encoding utf8 "$out/stack.txt"
-docker compose logs --no-color --timestamps proxy dw-1 dw-2 dw-3 | Out-File -Encoding utf8 "$out/docker-logs.txt"
+docker compose logs --no-color --timestamps proxy redis dw-1 dw-2 dw-3 | Out-File -Encoding utf8 "$out/docker-logs.txt"
 docker compose cp proxy:/app/data/proxy.log "$out/proxy.log"
 foreach ($node in 'dw-1', 'dw-2', 'dw-3') {
     docker compose cp "${node}:/app/data/$node.log" "$out/$node.log"

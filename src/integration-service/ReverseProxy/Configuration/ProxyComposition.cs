@@ -6,6 +6,7 @@ using ReverseProxy.Pipeline;
 using ReverseProxy.Resilience;
 using ReverseProxy.Routing;
 using shared.Logging;
+using StackExchange.Redis;
 using System.Net;
 
 namespace ReverseProxy.Configuration
@@ -27,10 +28,11 @@ namespace ReverseProxy.Configuration
             services.AddSingleton(logger);
             services.AddSingleton(clock);
             services.AddSingleton(new ProxyMetrics(settings.LatencyWindowSize));
-            services.AddSingleton(new ResponseCache(settings.CacheTimeToLive, settings.CacheMaxEntries, clock)
-            {
-                Enabled = settings.CacheEnabled,
-            });
+            services.AddSingleton<IConnectionMultiplexer>(_ => ConnectToCache(settings));
+            services.AddSingleton<ICacheStore>(provider => new RedisCacheStore(
+                provider.GetRequiredService<IConnectionMultiplexer>(), settings.RedisKeyPrefix));
+            services.AddSingleton(provider => new ResponseCache(
+                provider.GetRequiredService<ICacheStore>(), settings.CacheTimeToLive, settings.CacheEnabled));
             services.AddSingleton(BuildPool(settings, clock));
             services.AddSingleton(CreateUpstreamClient(settings));
             services.AddSingleton<MetricsReporter>();
@@ -38,6 +40,20 @@ namespace ReverseProxy.Configuration
             services.AddSingleton<ProxyEndpoint>();
             services.AddSingleton<IRequestForwarder>(provider => BuildPipeline(provider, settings, jitterSampler));
             return AddProxyControllers(services);
+        }
+
+        // AbortOnConnectFail false is what makes the shared cache optional at runtime:
+        // the proxy starts even when Redis is down, every read is answered by a node in
+        // the meantime, and the client reconnects on its own once Redis is back.
+        private static IConnectionMultiplexer ConnectToCache(ProxySettings settings)
+        {
+            ConfigurationOptions options = ConfigurationOptions.Parse(settings.RedisConnection);
+            options.AbortOnConnectFail = false;
+            options.ClientName = "reverse-proxy";
+            options.AsyncTimeout = (int)settings.RedisOperationTimeout.TotalMilliseconds;
+            options.SyncTimeout = options.AsyncTimeout;
+            options.ConnectTimeout = (int)settings.RedisOperationTimeout.TotalMilliseconds;
+            return ConnectionMultiplexer.Connect(options);
         }
 
         private static UpstreamPool BuildPool(ProxySettings settings, TimeProvider clock) =>

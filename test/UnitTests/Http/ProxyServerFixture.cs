@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using ReverseProxy.Caching;
 using ReverseProxy.Configuration;
 using ReverseProxy.Metrics;
 using ReverseProxy.Pipeline;
@@ -65,8 +66,11 @@ namespace UnitTests.Http
         {
             services.AddRouting();
             services.AddReverseProxy(settings, logger, clock, () => 0);
-            // Registered last so it wins over the pooled client the proxy builds itself.
+            // Registered last so they win over the ones the proxy builds itself: the
+            // pooled client towards the upstreams, and the cache backend, which in the
+            // running proxy is Redis and here is an in-process store on the test clock.
             services.AddSingleton(new HttpClient(upstreams) { Timeout = Timeout.InfiniteTimeSpan });
+            services.AddSingleton<ICacheStore>(new FakeCacheStore(clock));
         }
 
         private static void Configure(IApplicationBuilder app)

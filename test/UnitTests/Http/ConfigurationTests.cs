@@ -96,6 +96,50 @@ namespace UnitTests.Http
             Assert.Throws<InvalidDataException>(
                 () => ProxySettings.FromEnvironment(WithUpstreams(("PROXY_BIND_IP", "localhost"))));
         }
+
+        // The cache lives in Redis, so the stack has a usable endpoint without being
+        // configured for one.
+        [Fact]
+        public void TheCacheBackendHasADefaultEndpointAndPrefix()
+        {
+            ProxySettings settings = ProxySettings.FromEnvironment(WithUpstreams());
+
+            Assert.Equal("redis:6379", settings.RedisConnection);
+            Assert.Equal("proxy:cache", settings.RedisKeyPrefix);
+            Assert.True(settings.RedisOperationTimeout > TimeSpan.Zero);
+        }
+
+        [Fact]
+        public void AnEmptyKeyPrefixFallsBackToTheDefault()
+        {
+            ProxySettings settings = ProxySettings.FromEnvironment(WithUpstreams(("PROXY_REDIS_PREFIX", "")));
+
+            Assert.Equal("proxy:cache", settings.RedisKeyPrefix);
+        }
+
+        [Fact]
+        public void TheCacheBackendCanBeOverriddenFromTheEnvironment()
+        {
+            ProxySettings settings = ProxySettings.FromEnvironment(WithUpstreams(
+                ("PROXY_REDIS", " cache-1:6380 "),
+                ("PROXY_REDIS_PREFIX", "stack-b:cache"),
+                ("PROXY_REDIS_TIMEOUT_MS", "50")));
+
+            Assert.Equal("cache-1:6380", settings.RedisConnection);
+            Assert.Equal("stack-b:cache", settings.RedisKeyPrefix);
+            Assert.Equal(TimeSpan.FromMilliseconds(50), settings.RedisOperationTimeout);
+        }
+
+        // The prefix is wrapped in a hash tag to build the keys, so braces or
+        // whitespace of its own would produce keys nobody could find again.
+        [Theory]
+        [InlineData("{proxy:cache}")]
+        [InlineData("proxy cache")]
+        public void AKeyPrefixThatCannotBeUsedIsRejected(string prefix)
+        {
+            Assert.Throws<InvalidDataException>(
+                () => ProxySettings.FromEnvironment(WithUpstreams(("PROXY_REDIS_PREFIX", prefix))));
+        }
     }
 
     public class WarehouseSettingsTests

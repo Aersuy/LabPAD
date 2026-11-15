@@ -51,13 +51,14 @@ namespace UnitTests.Http
             ManualTimeProvider clock = ManualTimeProvider.AtEpoch();
             var handler = new StubUpstreamHandler();
             var metrics = new ProxyMetrics(settings.LatencyWindowSize);
-            var cache = new ResponseCache(settings.CacheTimeToLive, settings.CacheMaxEntries, clock);
+            var store = new FakeCacheStore(clock);
+            var cache = new ResponseCache(store, settings.CacheTimeToLive, settings.CacheEnabled);
             UpstreamPool pool = BuildPool(settings, clock);
             string logPath = Path.Combine(Path.GetTempPath(), $"proxy-test-{Guid.NewGuid():N}.log");
             var logger = new FileLogger(logPath);
 
             IRequestForwarder pipeline = BuildPipeline(settings, handler, metrics, cache, pool, clock, logger);
-            return new ProxyHarness(handler, metrics, cache, pool, clock, pipeline, logPath);
+            return new ProxyHarness(handler, metrics, store, cache, pool, clock, pipeline, logPath);
         }
 
         public ProxySettings BuildSettings()
@@ -112,6 +113,7 @@ namespace UnitTests.Http
         public ProxyHarness(
             StubUpstreamHandler handler,
             ProxyMetrics metrics,
+            FakeCacheStore store,
             ResponseCache cache,
             UpstreamPool pool,
             ManualTimeProvider clock,
@@ -120,6 +122,7 @@ namespace UnitTests.Http
         {
             Handler = handler;
             Metrics = metrics;
+            Store = store;
             Cache = cache;
             Pool = pool;
             Clock = clock;
@@ -130,6 +133,10 @@ namespace UnitTests.Http
 
         public StubUpstreamHandler Handler { get; }
         public ProxyMetrics Metrics { get; }
+
+        // The cache backend, so a test can take it down.
+        public FakeCacheStore Store { get; }
+
         public ResponseCache Cache { get; }
         public UpstreamPool Pool { get; }
         public ManualTimeProvider Clock { get; }

@@ -46,6 +46,34 @@ namespace UnitTests.Http
                 CacheKey.Create("/messages", "", "application/json"),
                 CacheKey.Create("/message", "", "application/json"));
         }
+
+        // The name of the entry in the store: two requests for the same thing have to
+        // find each other's reply, whichever proxy instance stored it.
+        [Fact]
+        public void TheSameIdentityAlwaysHasTheSameStableId()
+        {
+            Assert.Equal(
+                CacheKey.Create("/messages", "offset=0&limit=5", "application/json").StableId,
+                CacheKey.Create("/messages", "limit=5&offset=0", "Application/JSON").StableId);
+        }
+
+        [Fact]
+        public void DifferentIdentitiesHaveDifferentStableIds()
+        {
+            Assert.NotEqual(
+                CacheKey.Create("/messages", "", "application/json").StableId,
+                CacheKey.Create("/messages", "", "application/xml").StableId);
+        }
+
+        // Whatever the client sent, the entry name is safe to use as a key.
+        [Fact]
+        public void AStableIdIsHexadecimalWhateverThePathContains()
+        {
+            string id = CacheKey.Create("/messages/{a b}:\n*", "", "application/json").StableId;
+
+            Assert.Equal(64, id.Length);
+            Assert.All(id, character => Assert.Contains(character, "0123456789abcdef"));
+        }
     }
 
     public class CachePolicyTests
@@ -105,162 +133,200 @@ namespace UnitTests.Http
             UpstreamName = "dw-1",
         };
 
-        private static ResponseCache Build(ManualTimeProvider clock, int maxEntries = 10) =>
-            new(Ttl, maxEntries, clock);
+        private static ResponseCache Build(ManualTimeProvider clock, bool enabled = true) =>
+            new(new FakeCacheStore(clock), Ttl, enabled);
 
-        [Fact]
-        public void AStoredReplyIsServedAgainAndMarkedAsAHit()
+        private static CacheKey Key(string path = "/messages") => CacheKey.Create(path, "", "application/json");
+
+        // The flow of the forwarder: the generation is read by the lookup that missed
+        // and handed back to the store.
+        private static async Task<bool> StoreAsync(ResponseCache cache, CacheKey key, ProxyResponse reply)
         {
-            ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
-            CacheKey key = CacheKey.Create("/messages", "", "application/json");
-            cache.Store(key, Reply());
-
-            Assert.True(cache.TryGet(key, out ProxyResponse? hit));
-            Assert.True(hit!.FromCache);
-            Assert.Equal("first", System.Text.Encoding.UTF8.GetString(hit.Body));
+            CacheLookup lookup = await cache.LookupAsync(key);
+            return await cache.StoreAsync(key, reply, lookup.Generation);
         }
 
         [Fact]
-        public void AnUnknownKeyIsAMiss()
+        public async Task AStoredReplyIsServedAgainAndMarkedAsAHit()
         {
             ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
+            await StoreAsync(cache, Key(), Reply());
 
-            Assert.False(cache.TryGet(CacheKey.Create("/messages", "", "application/json"), out ProxyResponse? miss));
-            Assert.Null(miss);
+            CacheLookup lookup = await cache.LookupAsync(Key());
+
+            Assert.NotNull(lookup.Hit);
+            Assert.True(lookup.Hit!.FromCache);
+            Assert.Equal("first", System.Text.Encoding.UTF8.GetString(lookup.Hit.Body));
+            Assert.Equal("dw-1", lookup.Hit.UpstreamName);
         }
 
         [Fact]
-        public void AnEntryIsStillServedJustBeforeItsTtlExpires()
+        public async Task AnUnknownKeyIsAMiss()
+        {
+            ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
+
+            Assert.Null((await cache.LookupAsync(Key())).Hit);
+        }
+
+        [Fact]
+        public async Task AnEntryIsStillServedJustBeforeItsTtlExpires()
         {
             ManualTimeProvider clock = ManualTimeProvider.AtEpoch();
             ResponseCache cache = Build(clock);
-            CacheKey key = CacheKey.Create("/messages", "", "application/json");
-            cache.Store(key, Reply());
+            await StoreAsync(cache, Key(), Reply());
 
             clock.Advance(Ttl - TimeSpan.FromMilliseconds(1));
 
-            Assert.True(cache.TryGet(key, out _));
+            Assert.NotNull((await cache.LookupAsync(Key())).Hit);
         }
 
         // The temporary nature of the cache is what keeps a stale reply from being sent.
         [Fact]
-        public void AnExpiredEntryIsDroppedInsteadOfBeingServed()
+        public async Task AnExpiredEntryIsDroppedInsteadOfBeingServed()
         {
             ManualTimeProvider clock = ManualTimeProvider.AtEpoch();
             ResponseCache cache = Build(clock);
-            CacheKey key = CacheKey.Create("/messages", "", "application/json");
-            cache.Store(key, Reply());
+            await StoreAsync(cache, Key(), Reply());
 
             clock.Advance(Ttl);
 
-            Assert.False(cache.TryGet(key, out _));
-            Assert.Equal(0, cache.Count);
+            Assert.Null((await cache.LookupAsync(Key())).Hit);
+            Assert.Equal(0, await cache.CountAsync());
         }
 
+        // Every cacheable path is under one invalidation family (see CachePolicy), so a
+        // write makes the whole cache stale; the count is what the metrics report.
         [Fact]
-        public void InvalidationDropsTheEntriesUnderThePrefixAndReportsHowMany()
+        public async Task InvalidationDropsEveryEntryAndReportsHowMany()
         {
             ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
-            cache.Store(CacheKey.Create("/messages", "", "application/json"), Reply());
-            cache.Store(CacheKey.Create("/messages/1", "", "application/json"), Reply());
-            cache.Store(CacheKey.Create("/health", "", "application/json"), Reply());
+            await StoreAsync(cache, Key("/messages"), Reply());
+            await StoreAsync(cache, Key("/messages/1"), Reply());
 
-            int dropped = cache.Invalidate("/message");
+            int dropped = await cache.InvalidateAsync(TimeSpan.Zero);
 
             Assert.Equal(2, dropped);
-            Assert.Equal(1, cache.Count);
+            Assert.Equal(0, await cache.CountAsync());
         }
 
         [Fact]
-        public void InvalidatingAPrefixWithNoEntriesDropsNothing()
+        public async Task InvalidatingAnEmptyCacheDropsNothing()
         {
             ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
-            cache.Store(CacheKey.Create("/messages", "", "application/json"), Reply());
 
-            Assert.Equal(0, cache.Invalidate("/subscriptions"));
+            Assert.Equal(0, await cache.InvalidateAsync(TimeSpan.Zero));
         }
 
         // A GET that started before a PUT must not put the old reply back after the
         // PUT invalidated: the reply carries the generation it was read under.
         [Fact]
-        public void AReplyReadBeforeAnInvalidationIsNotStored()
+        public async Task AReplyReadBeforeAnInvalidationIsNotStored()
         {
             ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
-            CacheKey key = CacheKey.Create("/messages", "", "application/json");
-            long readStartedAt = cache.Generation;
+            long readStartedAt = (await cache.LookupAsync(Key())).Generation;
 
-            cache.Invalidate("/message");
+            await cache.InvalidateAsync(TimeSpan.Zero);
 
-            Assert.False(cache.Store(key, Reply(body: "old"), readStartedAt));
-            Assert.False(cache.TryGet(key, out _));
+            Assert.False(await cache.StoreAsync(Key(), Reply(body: "old"), readStartedAt));
+            Assert.Null((await cache.LookupAsync(Key())).Hit);
         }
 
         [Fact]
-        public void AReplyReadWithNoInvalidationInBetweenIsStored()
+        public async Task AReplyReadWithNoInvalidationInBetweenIsStored()
         {
             ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
-            CacheKey key = CacheKey.Create("/messages", "", "application/json");
-            long readStartedAt = cache.Generation;
+            long readStartedAt = (await cache.LookupAsync(Key())).Generation;
 
-            Assert.True(cache.Store(key, Reply(), readStartedAt));
-            Assert.True(cache.TryGet(key, out _));
+            Assert.True(await cache.StoreAsync(Key(), Reply(), readStartedAt));
+            Assert.NotNull((await cache.LookupAsync(Key())).Hit);
+        }
+
+        // Nothing was read under a known generation, so nothing may be stored: the
+        // cache is off, or its backend did not answer the lookup.
+        [Fact]
+        public async Task AReplyWithNoObservedGenerationIsNotStored()
+        {
+            ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
+
+            Assert.False(await cache.StoreAsync(Key(), Reply(), ResponseCache.UnknownGeneration));
         }
 
         // A write whose outcome is unknown may still be applied later, so nothing is
         // stored for the hold off period, and storing resumes once it has passed.
         [Fact]
-        public void AnUncertainWriteHoldsOffStoringForTheGivenPeriod()
+        public async Task AnUncertainWriteHoldsOffStoringForTheGivenPeriod()
         {
             ManualTimeProvider clock = ManualTimeProvider.AtEpoch();
             ResponseCache cache = Build(clock);
-            CacheKey key = CacheKey.Create("/messages", "", "application/json");
 
-            cache.Invalidate("/message", Ttl);
+            await cache.InvalidateAsync(Ttl);
 
-            Assert.False(cache.Store(key, Reply()));
+            Assert.False(await StoreAsync(cache, Key(), Reply()));
             clock.Advance(Ttl);
-            Assert.True(cache.Store(key, Reply()));
+            Assert.True(await StoreAsync(cache, Key(), Reply()));
         }
 
         [Fact]
-        public void ALaterHoldOffNeverShortensAnEarlierLongerOne()
+        public async Task ALaterHoldOffNeverShortensAnEarlierLongerOne()
         {
             ManualTimeProvider clock = ManualTimeProvider.AtEpoch();
             ResponseCache cache = Build(clock);
-            CacheKey key = CacheKey.Create("/messages", "", "application/json");
 
-            cache.Invalidate("/message", TimeSpan.FromSeconds(5));
-            cache.Invalidate("/message", TimeSpan.FromSeconds(1));
+            await cache.InvalidateAsync(TimeSpan.FromSeconds(5));
+            await cache.InvalidateAsync(TimeSpan.FromSeconds(1));
             clock.Advance(TimeSpan.FromSeconds(2));
 
-            Assert.False(cache.Store(key, Reply()));
+            Assert.False(await StoreAsync(cache, Key(), Reply()));
         }
 
         [Fact]
-        public void StoringTheSameKeyTwiceReplacesTheReply()
+        public async Task StoringTheSameKeyTwiceReplacesTheReply()
         {
             ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
-            CacheKey key = CacheKey.Create("/messages", "", "application/json");
 
-            cache.Store(key, Reply(body: "first"));
-            cache.Store(key, Reply(body: "second"));
+            await StoreAsync(cache, Key(), Reply(body: "first"));
+            await StoreAsync(cache, Key(), Reply(body: "second"));
 
-            Assert.True(cache.TryGet(key, out ProxyResponse? hit));
-            Assert.Equal("second", System.Text.Encoding.UTF8.GetString(hit!.Body));
-            Assert.Equal(1, cache.Count);
+            CacheLookup lookup = await cache.LookupAsync(Key());
+            Assert.Equal("second", System.Text.Encoding.UTF8.GetString(lookup.Hit!.Body));
+            Assert.Equal(1, await cache.CountAsync());
         }
 
         [Fact]
-        public void TheCacheNeverGrowsPastItsLimit()
+        public async Task ACacheThatIsOffNeitherServesNorStores()
         {
-            ResponseCache cache = Build(ManualTimeProvider.AtEpoch(), maxEntries: 2);
+            ResponseCache cache = Build(ManualTimeProvider.AtEpoch(), enabled: false);
 
-            for (int index = 0; index < 5; index++)
-            {
-                cache.Store(CacheKey.Create($"/messages/{index}", "", "application/json"), Reply());
-            }
+            Assert.False(await StoreAsync(cache, Key(), Reply()));
+            Assert.Null((await cache.LookupAsync(Key())).Hit);
+        }
 
-            Assert.Equal(2, cache.Count);
+        // The entries are shared, so leaving them behind would let another instance
+        // serve them after this one was switched off.
+        [Fact]
+        public async Task SwitchingTheCacheOffDropsWhatItHolds()
+        {
+            ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
+            await StoreAsync(cache, Key(), Reply());
+
+            await cache.SetEnabledAsync(false);
+            await cache.SetEnabledAsync(true);
+
+            Assert.True(cache.Enabled);
+            Assert.Equal(0, await cache.CountAsync());
+            Assert.Null((await cache.LookupAsync(Key())).Hit);
+        }
+
+        // The cache is an optimization, so a backend that is down is reported as such
+        // instead of being hidden behind an empty answer.
+        [Fact]
+        public async Task ABackendThatIsDownIsReportedAndNotHidden()
+        {
+            var store = new FakeCacheStore(ManualTimeProvider.AtEpoch()) { IsFailing = true };
+            var cache = new ResponseCache(store, Ttl, enabled: true);
+
+            await Assert.ThrowsAsync<CacheBackendException>(() => cache.LookupAsync(Key()));
+            await Assert.ThrowsAsync<CacheBackendException>(() => cache.InvalidateAsync(TimeSpan.Zero));
         }
 
         [Theory]
@@ -269,7 +335,87 @@ namespace UnitTests.Http
         public void ATtlThatIsNotPositive_IsRejected(int seconds)
         {
             Assert.Throws<ArgumentOutOfRangeException>(
-                () => new ResponseCache(TimeSpan.FromSeconds(seconds), 10, TimeProvider.System));
+                () => new ResponseCache(
+                    new FakeCacheStore(ManualTimeProvider.AtEpoch()),
+                    TimeSpan.FromSeconds(seconds),
+                    enabled: true));
+        }
+    }
+
+    public class ResponseCacheCodecTests
+    {
+        private static readonly byte[] JsonBody = System.Text.Encoding.UTF8.GetBytes("{\"total\":1}");
+
+        private static ProxyResponse Reply(string? contentType = "application/json", byte[]? body = null) => new()
+        {
+            StatusCode = 200,
+            ContentType = contentType,
+            Body = body ?? JsonBody,
+            UpstreamName = "dw-2",
+        };
+
+        [Fact]
+        public void ARoundTripKeepsEverythingTheReplyNeeds()
+        {
+            ProxyResponse decoded = ResponseCacheCodec.Decode(ResponseCacheCodec.Encode(Reply()))!;
+
+            Assert.Equal(200, decoded.StatusCode);
+            Assert.Equal("application/json", decoded.ContentType);
+            Assert.Equal("dw-2", decoded.UpstreamName);
+            Assert.Equal(JsonBody, decoded.Body);
+            Assert.False(decoded.FromCache);
+        }
+
+        [Fact]
+        public void AReplyWithoutAContentTypeSurvives()
+        {
+            ProxyResponse decoded = ResponseCacheCodec.Decode(ResponseCacheCodec.Encode(Reply(contentType: null)))!;
+
+            Assert.Null(decoded.ContentType);
+        }
+
+        [Fact]
+        public void AnEmptyBodySurvives()
+        {
+            ProxyResponse decoded = ResponseCacheCodec.Decode(ResponseCacheCodec.Encode(Reply(body: [])))!;
+
+            Assert.Empty(decoded.Body);
+        }
+
+        // The body is bytes, not text: a reply is cached as it came off the wire.
+        [Fact]
+        public void BytesThatAreNotTextSurvive()
+        {
+            byte[] body = [0x00, 0xFF, 0x80, 0x01];
+
+            ProxyResponse decoded = ResponseCacheCodec.Decode(ResponseCacheCodec.Encode(Reply(body: body)))!;
+
+            Assert.Equal(body, decoded.Body);
+        }
+
+        [Fact]
+        public void ATruncatedPayloadIsAMissRatherThanAnException()
+        {
+            byte[] payload = ResponseCacheCodec.Encode(Reply());
+
+            Assert.Null(ResponseCacheCodec.Decode(payload[..(payload.Length - 4)]));
+        }
+
+        // What another version of the proxy wrote cannot be read as this one's format.
+        [Fact]
+        public void APayloadOfAnotherVersionIsAMiss()
+        {
+            byte[] payload = ResponseCacheCodec.Encode(Reply());
+            payload[0] = 99;
+
+            Assert.Null(ResponseCacheCodec.Decode(payload));
+        }
+
+        [Fact]
+        public void NothingStoredIsAMiss()
+        {
+            Assert.Null(ResponseCacheCodec.Decode(null));
+            Assert.Null(ResponseCacheCodec.Decode([]));
         }
     }
 }

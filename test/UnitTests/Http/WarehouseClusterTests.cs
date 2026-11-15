@@ -127,7 +127,7 @@ namespace UnitTests.Http
                 await client.PutMessageAsync(NewMessage($"message {index}"), default);
             }
 
-            ProxyMetricsResource report = proxy.Reporter.Report();
+            ProxyMetricsResource report = await proxy.Reporter.ReportAsync();
             Assert.All(report.Upstreams, upstream => Assert.True(upstream.Successes > 0));
         }
 
@@ -160,7 +160,7 @@ namespace UnitTests.Http
             await client.GetMessagesAsync(Subject, 0, 10, default);
             await client.GetMessagesAsync(Subject, 0, 10, default);
 
-            Assert.Equal(1, proxy.Reporter.Report().CacheHits);
+            Assert.Equal(1, (await proxy.Reporter.ReportAsync()).CacheHits);
         }
 
         // Writing must not leave a stale page in the cache.

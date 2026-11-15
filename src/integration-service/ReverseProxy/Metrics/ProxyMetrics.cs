@@ -21,6 +21,10 @@ namespace ReverseProxy.Metrics
         FailedRequest,
         // A TCP connection accepted from a client.
         ClientConnection,
+        // A read, a store or an invalidation the cache backend did not answer: it was
+        // unreachable or too slow. The cache is an optimization, so the request is
+        // answered by a node instead.
+        CacheBackendError,
     }
 
     // What the proxy did, counted per event and measured per request. Read by

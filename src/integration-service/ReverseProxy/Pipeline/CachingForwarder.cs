@@ -7,6 +7,11 @@ namespace ReverseProxy.Pipeline
     // Outermost stage: answers safe reads from the cache and keeps the cache honest.
     // A reply is only reused while it is younger than the TTL, and every write drops
     // the entries it could have made stale.
+    //
+    // The cache is an optimization, so a backend that is unreachable costs throughput
+    // and nothing else: the read is answered by a node and the failure is counted. A
+    // failed invalidation is the one case that risks a stale reply elsewhere, so it is
+    // logged as an error.
     public sealed class CachingForwarder : IRequestForwarder
     {
         private readonly IRequestForwarder _inner;
@@ -40,22 +45,50 @@ namespace ReverseProxy.Pipeline
         private async Task<ProxyResponse> ServeFromCacheAsync(ProxyRequest request, CancellationToken ct)
         {
             CacheKey key = CacheKey.Create(request.Path, request.Query, request.Accept);
-            if (_cache.TryGet(key, out ProxyResponse? cached))
+
+            // The lookup also reports the generation it read under: if a write
+            // invalidates while this read is in flight, the reply may be the old value
+            // and must not be stored.
+            CacheLookup lookup = await LookUpAsync(key);
+            if (lookup.Hit is not null)
             {
                 _metrics.Count(ProxyEvent.CacheHit);
-                return cached!;
+                return lookup.Hit;
             }
             _metrics.Count(ProxyEvent.CacheMiss);
 
-            // Read before forwarding: if a write invalidates while this read is in
-            // flight, the reply may be the old value and must not be stored.
-            long generation = _cache.Generation;
             ProxyResponse response = await _inner.ForwardAsync(request, ct);
-            if (response.IsCacheable && !_cache.Store(key, response, generation))
+            if (response.IsCacheable && !await TryStoreAsync(key, response, lookup.Generation))
             {
                 _metrics.Count(ProxyEvent.CacheStoreSkipped);
             }
             return response;
+        }
+
+        private async Task<CacheLookup> LookUpAsync(CacheKey key)
+        {
+            try
+            {
+                return await _cache.LookupAsync(key);
+            }
+            catch (CacheBackendException ex)
+            {
+                ReportBackendError(ex);
+                return CacheLookup.None;
+            }
+        }
+
+        private async Task<bool> TryStoreAsync(CacheKey key, ProxyResponse response, long observedGeneration)
+        {
+            try
+            {
+                return await _cache.StoreAsync(key, response, observedGeneration);
+            }
+            catch (CacheBackendException ex)
+            {
+                ReportBackendError(ex);
+                return false;
+            }
         }
 
         // Every write invalidates, whatever its outcome. A 5xx, a timeout or a client
@@ -74,15 +107,29 @@ namespace ReverseProxy.Pipeline
             finally
             {
                 bool outcomeKnown = response is not null && !response.IsUpstreamFailure;
-                InvalidateFor(request, outcomeKnown);
+                await InvalidateForAsync(request, outcomeKnown);
             }
         }
 
-        private void InvalidateFor(ProxyRequest request, bool outcomeKnown)
+        private async Task InvalidateForAsync(ProxyRequest request, bool outcomeKnown)
         {
             TimeSpan holdOff = outcomeKnown ? TimeSpan.Zero : _cache.TimeToLive;
-            int dropped = _cache.Invalidate(CachePolicy.InvalidationPrefix, holdOff);
+            int dropped;
+            try
+            {
+                dropped = await _cache.InvalidateAsync(holdOff);
+            }
+            catch (CacheBackendException ex)
+            {
+                ReportFailedInvalidation(request, ex);
+                return;
+            }
             _metrics.Count(ProxyEvent.CacheInvalidation);
+            LogInvalidation(request, outcomeKnown, dropped, holdOff);
+        }
+
+        private void LogInvalidation(ProxyRequest request, bool outcomeKnown, int dropped, TimeSpan holdOff)
+        {
             if (!outcomeKnown)
             {
                 _logger.Log("Proxy", "Warning",
@@ -93,6 +140,21 @@ namespace ReverseProxy.Pipeline
             {
                 _logger.Log("Proxy", "Info", $"{request.Method} {request.Path} invalidated {dropped} cached reply(ies)");
             }
+        }
+
+        private void ReportBackendError(CacheBackendException error)
+        {
+            _metrics.Count(ProxyEvent.CacheBackendError);
+            _logger.Log("Proxy", "Warning", $"Read not cached: {error.Message}");
+        }
+
+        // The write happened and the cache was not told, so another instance may still
+        // be holding the old value until its TTL runs out.
+        private void ReportFailedInvalidation(ProxyRequest request, CacheBackendException error)
+        {
+            _metrics.Count(ProxyEvent.CacheBackendError);
+            _logger.Log("Proxy", "Error",
+                $"{request.Method} {request.Path} was not invalidated in the cache: {error.Message}");
         }
     }
 }

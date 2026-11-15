@@ -3,8 +3,8 @@
 #
 #   bash tools/evidence/run-evidence.sh
 #
-# Same steps and output as run-evidence.ps1: recreates the warehouse nodes and the
-# proxy, runs every LoadTest scenario and collects the results and the logs into
+# Same steps and output as run-evidence.ps1: recreates the warehouse nodes, Redis and
+# the proxy, runs every LoadTest scenario and collects the results and the logs into
 # doc/results/<timestamp>/. Requires Docker and the .NET 9 SDK.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -19,7 +19,7 @@ out="doc/results/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 
 echo "Starting a fresh stack..."
-docker compose up -d --build --force-recreate dw-1 dw-2 dw-3 proxy || { echo "docker compose up failed"; exit 1; }
+docker compose up -d --build --force-recreate redis dw-1 dw-2 dw-3 proxy || { echo "docker compose up failed"; exit 1; }
 
 echo "Waiting for the proxy..."
 for _ in $(seq 1 60); do
@@ -33,7 +33,7 @@ load_exit=${PIPESTATUS[0]}
 
 git rev-parse HEAD > "$out/commit.txt"
 docker compose ps > "$out/stack.txt"
-docker compose logs --no-color --timestamps proxy dw-1 dw-2 dw-3 > "$out/docker-logs.txt"
+docker compose logs --no-color --timestamps proxy redis dw-1 dw-2 dw-3 > "$out/docker-logs.txt"
 docker compose cp proxy:/app/data/proxy.log "$out/proxy.log"
 for node in dw-1 dw-2 dw-3; do
   docker compose cp "$node:/app/data/$node.log" "$out/$node.log"

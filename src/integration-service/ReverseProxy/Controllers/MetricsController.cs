@@ -22,7 +22,7 @@ namespace ReverseProxy.Controllers
         }
 
         [HttpGet("metrics")]
-        public ActionResult<ProxyMetricsResource> Metrics() => Ok(_reporter.Report());
+        public async Task<ActionResult<ProxyMetricsResource>> Metrics() => Ok(await _reporter.ReportAsync());
 
         [HttpGet("proxy/health")]
         public ActionResult<HealthResource> Health() => Ok(new HealthResource
