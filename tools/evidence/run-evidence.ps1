@@ -16,6 +16,15 @@
 $ErrorActionPreference = 'Continue'
 Set-Location (git rev-parse --show-toplevel)
 
+# Stop at once if a tool is missing, instead of waiting for a proxy that never started.
+foreach ($tool in 'docker', 'dotnet') {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        throw "'$tool' was not found. Install it (Docker Desktop / .NET 9 SDK), reopen the terminal and run again."
+    }
+}
+docker info *> $null
+if ($LASTEXITCODE -ne 0) { throw "Docker is installed but not running. Start Docker Desktop and wait for 'Engine running'." }
+
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = "doc/results/$stamp"
 New-Item -ItemType Directory -Force $out | Out-Null
