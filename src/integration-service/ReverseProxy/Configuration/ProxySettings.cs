@@ -28,6 +28,13 @@ namespace ReverseProxy.Configuration
         public required int BulkheadCapacity { get; init; }
         public required TimeSpan BulkheadWait { get; init; }
 
+        // Smart proxy, client side: an idle client connection is kept open this long, so
+        // the next request of the same client reuses it (HTTP/1.1 keep-alive).
+        public required TimeSpan ClientKeepAlive { get; init; }
+
+        // Cap on simultaneous client connections, 0 for no cap.
+        public required int MaxClientConnections { get; init; }
+
         public required int LatencyWindowSize { get; init; }
         public required int MaxBodyBytes { get; init; }
 
@@ -51,6 +58,8 @@ namespace ReverseProxy.Configuration
                 BreakerOpenDuration = environment.Milliseconds("PROXY_BREAKER_OPEN_MS", TimeSpan.FromSeconds(5)),
                 BulkheadCapacity = environment.Integer("PROXY_BULKHEAD_CAPACITY", 32),
                 BulkheadWait = environment.Milliseconds("PROXY_BULKHEAD_WAIT_MS", TimeSpan.FromMilliseconds(100)),
+                ClientKeepAlive = environment.Milliseconds("PROXY_CLIENT_KEEPALIVE_MS", TimeSpan.FromSeconds(130)),
+                MaxClientConnections = environment.Integer("PROXY_MAX_CLIENT_CONNECTIONS", 0),
                 LatencyWindowSize = environment.Integer("PROXY_LATENCY_WINDOW", 4096),
                 MaxBodyBytes = environment.Integer("PROXY_MAX_BODY_BYTES", 2 * 1024 * 1024),
             };

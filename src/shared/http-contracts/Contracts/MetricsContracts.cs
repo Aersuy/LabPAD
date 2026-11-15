@@ -29,6 +29,11 @@ namespace http_contracts.Contracts
     public class ProxyMetricsResource
     {
         public long TotalRequests { get; set; }
+        // Smart proxy, client side: TCP connections the clients opened, how many are
+        // open now, and how many requests each one carried on average.
+        public long ClientConnectionsAccepted { get; set; }
+        public long ClientConnectionsOpen { get; set; }
+        public double RequestsPerClientConnection { get; set; }
         public long CacheHits { get; set; }
         public long CacheMisses { get; set; }
         public long CacheInvalidations { get; set; }

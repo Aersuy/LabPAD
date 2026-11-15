@@ -23,9 +23,14 @@ namespace ReverseProxy.Metrics
         {
             long hits = _metrics.Read(ProxyEvent.CacheHit);
             long misses = _metrics.Read(ProxyEvent.CacheMiss);
+            long requests = _metrics.Read(ProxyEvent.Request);
+            long connections = _metrics.Read(ProxyEvent.ClientConnection);
             return new ProxyMetricsResource
             {
-                TotalRequests = _metrics.Read(ProxyEvent.Request),
+                TotalRequests = requests,
+                ClientConnectionsAccepted = connections,
+                ClientConnectionsOpen = _metrics.OpenClientConnections,
+                RequestsPerClientConnection = connections == 0 ? 0 : (double)requests / connections,
                 CacheHits = hits,
                 CacheMisses = misses,
                 CacheInvalidations = _metrics.Read(ProxyEvent.CacheInvalidation),

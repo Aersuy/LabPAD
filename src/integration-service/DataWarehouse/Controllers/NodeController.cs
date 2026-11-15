@@ -6,8 +6,9 @@ using shared.Logging;
 
 namespace DataWarehouse.Controllers
 {
-    // Health probe used by the proxy and by docker, and the control plane that makes
-    // this node slow or unavailable on purpose. /admin is never faulted, so the
+    // Health probe for manual checks (the proxy does not poll it, it relies on its
+    // breakers), and the control plane that makes this node slow or unavailable on
+    // purpose. /admin is never faulted, so the
     // degradation can always be switched back off.
     [ApiController]
     [FormatFilter]

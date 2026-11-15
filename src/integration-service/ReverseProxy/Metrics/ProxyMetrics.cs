@@ -19,6 +19,8 @@ namespace ReverseProxy.Metrics
         BreakerShortCircuit,
         BulkheadRejection,
         FailedRequest,
+        // A TCP connection accepted from a client.
+        ClientConnection,
     }
 
     // What the proxy did, counted per event and measured per request. Read by
@@ -41,7 +43,22 @@ namespace ReverseProxy.Metrics
         // ratio does not hide what the upstreams actually cost.
         public LatencyWindow CacheHitLatency { get; }
 
+        private long _openClientConnections;
+
         public void Count(ProxyEvent proxyEvent) => Interlocked.Increment(ref _counters[(int)proxyEvent]);
+
+        // Called by the Kestrel connection middleware, once per client TCP connection.
+        // Requests divided by connections shows whether the clients' connections are
+        // really kept and reused (smart proxy, client side).
+        public void ClientConnectionOpened()
+        {
+            Count(ProxyEvent.ClientConnection);
+            Interlocked.Increment(ref _openClientConnections);
+        }
+
+        public void ClientConnectionClosed() => Interlocked.Decrement(ref _openClientConnections);
+
+        public long OpenClientConnections => Interlocked.Read(ref _openClientConnections);
 
         public long Read(ProxyEvent proxyEvent) => Interlocked.Read(ref _counters[(int)proxyEvent]);
 
