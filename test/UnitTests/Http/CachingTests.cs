@@ -180,6 +180,62 @@ namespace UnitTests.Http
             Assert.Equal(0, cache.Invalidate("/subscriptions"));
         }
 
+        // A GET that started before a PUT must not put the old reply back after the
+        // PUT invalidated: the reply carries the generation it was read under.
+        [Fact]
+        public void AReplyReadBeforeAnInvalidationIsNotStored()
+        {
+            ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
+            CacheKey key = CacheKey.Create("/messages", "", "application/json");
+            long readStartedAt = cache.Generation;
+
+            cache.Invalidate("/message");
+
+            Assert.False(cache.Store(key, Reply(body: "old"), readStartedAt));
+            Assert.False(cache.TryGet(key, out _));
+        }
+
+        [Fact]
+        public void AReplyReadWithNoInvalidationInBetweenIsStored()
+        {
+            ResponseCache cache = Build(ManualTimeProvider.AtEpoch());
+            CacheKey key = CacheKey.Create("/messages", "", "application/json");
+            long readStartedAt = cache.Generation;
+
+            Assert.True(cache.Store(key, Reply(), readStartedAt));
+            Assert.True(cache.TryGet(key, out _));
+        }
+
+        // A write whose outcome is unknown may still be applied later, so nothing is
+        // stored for the hold off period, and storing resumes once it has passed.
+        [Fact]
+        public void AnUncertainWriteHoldsOffStoringForTheGivenPeriod()
+        {
+            ManualTimeProvider clock = ManualTimeProvider.AtEpoch();
+            ResponseCache cache = Build(clock);
+            CacheKey key = CacheKey.Create("/messages", "", "application/json");
+
+            cache.Invalidate("/message", Ttl);
+
+            Assert.False(cache.Store(key, Reply()));
+            clock.Advance(Ttl);
+            Assert.True(cache.Store(key, Reply()));
+        }
+
+        [Fact]
+        public void ALaterHoldOffNeverShortensAnEarlierLongerOne()
+        {
+            ManualTimeProvider clock = ManualTimeProvider.AtEpoch();
+            ResponseCache cache = Build(clock);
+            CacheKey key = CacheKey.Create("/messages", "", "application/json");
+
+            cache.Invalidate("/message", TimeSpan.FromSeconds(5));
+            cache.Invalidate("/message", TimeSpan.FromSeconds(1));
+            clock.Advance(TimeSpan.FromSeconds(2));
+
+            Assert.False(cache.Store(key, Reply()));
+        }
+
         [Fact]
         public void StoringTheSameKeyTwiceReplacesTheReply()
         {

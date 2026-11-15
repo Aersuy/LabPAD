@@ -77,6 +77,21 @@ namespace UnitTests.Http
             return Reply(HttpStatusCode.OK, body);
         });
 
+        // Holds the reply until the test releases the gate, so a test can decide what
+        // happens while this request is in flight.
+        public static UpstreamBehavior Gated(Task gate, string body) => new(async (_, ct) =>
+        {
+            await gate.WaitAsync(ct);
+            return Reply(HttpStatusCode.OK, body);
+        });
+
+        // One behaviour for the given method, another for everything else, so a node
+        // can answer reads while its writes fail.
+        public static UpstreamBehavior ForMethod(string method, UpstreamBehavior forMethod, UpstreamBehavior otherwise) =>
+            new((request, ct) => string.Equals(request.Method.Method, method, StringComparison.OrdinalIgnoreCase)
+                ? forMethod.RespondAsync(request, ct)
+                : otherwise.RespondAsync(request, ct));
+
         private static HttpResponseMessage Reply(HttpStatusCode statusCode, string body) => new(statusCode)
         {
             Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
