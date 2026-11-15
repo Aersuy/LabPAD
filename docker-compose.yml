@@ -123,7 +123,18 @@ services:
       DW_DB_PATH: "/app/data/warehouse.db"
       DW_LOG_PATH: "/app/data/dw-3.log"
 
-  proxy:
+  # The shared response cache of the proxy (ADR 0008). A cache and nothing else, so
+  # nothing is persisted and the memory is capped: what does not fit is evicted and read
+  # again from a node. volatile-lru evicts only keys that carry an expiry, so the
+  # invalidation generation (the one key without one) can never be the one dropped.
+  # Not published: only the proxy talks to it.
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy volatile-lru
+
+  # Shared definition of a proxy instance. They differ only in the published port and
+  # the log file: the cache, and its invalidation, are shared through Redis.
+  proxy: &proxy
     build:
       context: .
       dockerfile: src/integration-service/ReverseProxy/Dockerfile
@@ -131,12 +142,15 @@ services:
       - dw-1
       - dw-2
       - dw-3
-    environment:
+      - redis
+    environment: &proxy-environment
       PROXY_BIND_IP: "0.0.0.0"
       PROXY_BIND_PORT: "7000"
       PROXY_LOG_PATH: "/app/data/proxy.log"
       PROXY_UPSTREAMS: "dw-1=http://dw-1:7001,dw-2=http://dw-2:7001,dw-3=http://dw-3:7001"
       PROXY_CACHE_TTL_MS: "5000"
+      PROXY_REDIS: "redis:6379"
+      PROXY_REDIS_TIMEOUT_MS: "200"
       PROXY_UPSTREAM_TIMEOUT_MS: "2000"
       PROXY_MAX_ATTEMPTS: "3"
       PROXY_BREAKER_FAILURES: "5"
@@ -146,6 +160,19 @@ services:
       - "7000:7000"
     volumes:
       - proxy-data:/app/data
+
+  # A second instance, off by default: start it with --profile multi to show that the
+  # cache is really shared (a read cached through 7000 is a hit on 7010, and a write
+  # through one instance invalidates for the other).
+  proxy-2:
+    <<: *proxy
+    profiles:
+      - multi
+    environment:
+      <<: *proxy-environment
+      PROXY_LOG_PATH: "/app/data/proxy-2.log"
+    ports:
+      - "7010:7000"
 
   receiver-http:
     build:

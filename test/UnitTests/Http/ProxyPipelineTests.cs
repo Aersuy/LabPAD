@@ -467,7 +467,7 @@ namespace UnitTests.Http
         {
             using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
             await proxy.GetAsync(CachedPath);
-            proxy.Cache.Enabled = false;
+            await proxy.Cache.SetEnabledAsync(false);
 
             ProxyResponse first = await proxy.GetAsync(CachedPath);
             ProxyResponse second = await proxy.GetAsync(CachedPath);
@@ -475,17 +475,67 @@ namespace UnitTests.Http
             Assert.False(first.FromCache);
             Assert.False(second.FromCache);
             Assert.Equal(3, proxy.Handler.CallsTo("dw-1:7001"));
-            Assert.Equal(0, proxy.Cache.Count);
+            Assert.Equal(0, await proxy.Cache.CountAsync());
         }
 
         [Fact]
         public async Task SwitchingTheCacheBackOnCachesAgain()
         {
             using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
-            proxy.Cache.Enabled = false;
+            await proxy.Cache.SetEnabledAsync(false);
             await proxy.GetAsync(CachedPath);
-            proxy.Cache.Enabled = true;
+            await proxy.Cache.SetEnabledAsync(true);
 
+            await proxy.GetAsync(CachedPath);
+
+            Assert.True((await proxy.GetAsync(CachedPath)).FromCache);
+        }
+
+        // The cache is an optimization: when its backend is unreachable the reads are
+        // answered by the nodes and the proxy keeps serving, with the failures counted
+        // so an evidence run shows what the lost hit ratio cost.
+        [Fact]
+        public async Task WithTheCacheBackendDownEveryReadStillReachesANode()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
+            await proxy.GetAsync(CachedPath);
+            proxy.Store.IsFailing = true;
+
+            ProxyResponse first = await proxy.GetAsync(CachedPath);
+            ProxyResponse second = await proxy.GetAsync(CachedPath);
+
+            Assert.Equal(200, first.StatusCode);
+            Assert.False(first.FromCache);
+            Assert.False(second.FromCache);
+            Assert.Equal(3, proxy.Handler.CallsTo("dw-1:7001"));
+            Assert.Equal(2, proxy.Metrics.Read(ProxyEvent.CacheBackendError));
+            Assert.Equal(2, proxy.Metrics.Read(ProxyEvent.CacheStoreSkipped));
+        }
+
+        // The write itself must not fail because the cache could not be told about it.
+        // Nothing was invalidated, which is why that is reported rather than counted as
+        // an invalidation.
+        [Fact]
+        public async Task AWriteStillSucceedsWhenTheCacheBackendCannotBeInvalidated()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
+            proxy.Store.IsFailing = true;
+
+            ProxyResponse write = await proxy.PutAsync("/messages/0194f0c0-0000-7000-8000-000000000001");
+
+            Assert.Equal(200, write.StatusCode);
+            Assert.Equal(0, proxy.Metrics.Read(ProxyEvent.CacheInvalidation));
+            Assert.Equal(1, proxy.Metrics.Read(ProxyEvent.CacheBackendError));
+        }
+
+        [Fact]
+        public async Task OnceTheBackendAnswersAgainTheCacheServesAgain()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
+            proxy.Store.IsFailing = true;
+            await proxy.GetAsync(CachedPath);
+
+            proxy.Store.IsFailing = false;
             await proxy.GetAsync(CachedPath);
 
             Assert.True((await proxy.GetAsync(CachedPath)).FromCache);
@@ -532,7 +582,7 @@ namespace UnitTests.Http
             await proxy.GetAsync(CachedPath);
             await proxy.GetAsync(CachedPath);
 
-            ProxyMetricsResource report = proxy.Reporter.Report();
+            ProxyMetricsResource report = await proxy.Reporter.ReportAsync();
             Assert.Equal(1, report.CacheHits);
             Assert.Equal(1, report.CacheMisses);
             Assert.Equal(0.5, report.CacheHitRatio);
@@ -543,11 +593,11 @@ namespace UnitTests.Http
         }
 
         [Fact]
-        public void AnIdleProxyReportsAnEmptyDistribution()
+        public async Task AnIdleProxyReportsAnEmptyDistribution()
         {
             using ProxyHarness proxy = new ProxyPipelineBuilder().Build();
 
-            ProxyMetricsResource report = proxy.Reporter.Report();
+            ProxyMetricsResource report = await proxy.Reporter.ReportAsync();
 
             Assert.Equal(0, report.TotalRequests);
             Assert.Equal(0, report.CacheHitRatio);

@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace ReverseProxy.Caching
 {
     // Identity of a cached reply. The representation is part of the key: the same
@@ -9,6 +12,12 @@ namespace ReverseProxy.Caching
             ArgumentNullException.ThrowIfNull(path);
             return new CacheKey(path, NormalizeQuery(query), NormalizeAccept(accept));
         }
+
+        // The same identity, as one short safe token: the name of the entry in the
+        // store. Hashed rather than spelled out, because a path carries whatever the
+        // client sent and the store has its own rules about key contents.
+        public string StableId =>
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{Path}\n{Query}\n{Accept}")));
 
         // Parameter order is not part of the identity of a resource, so the pairs are
         // sorted: ?offset=0&limit=5 and ?limit=5&offset=0 hit the same entry.

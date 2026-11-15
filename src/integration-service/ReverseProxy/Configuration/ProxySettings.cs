@@ -1,4 +1,5 @@
 using http_contracts.Configuration;
+using StackExchange.Redis;
 using System.Net;
 
 namespace ReverseProxy.Configuration
@@ -15,7 +16,15 @@ namespace ReverseProxy.Configuration
         // PUT /proxy/admin/cache, which is how the evidence runs compare with and without.
         public required bool CacheEnabled { get; init; }
         public required TimeSpan CacheTimeToLive { get; init; }
-        public required int CacheMaxEntries { get; init; }
+
+        // Where the cached replies live. The cache is shared, so every proxy instance
+        // points at the same Redis; the prefix keeps two stacks on one Redis apart.
+        public required string RedisConnection { get; init; }
+        public required string RedisKeyPrefix { get; init; }
+
+        // Deadline of one call to the cache backend. Short on purpose: a cache slower
+        // than a warehouse node would cost more than it saves.
+        public required TimeSpan RedisOperationTimeout { get; init; }
 
         // Deadline of a single attempt. Short enough that a slow node is abandoned
         // before the client gives up on the proxy.
@@ -52,7 +61,10 @@ namespace ReverseProxy.Configuration
                 Upstreams = ParseUpstreams(environment.List("PROXY_UPSTREAMS")),
                 CacheEnabled = ParseSwitch(environment.Text("PROXY_CACHE_ENABLED", "true"), "PROXY_CACHE_ENABLED"),
                 CacheTimeToLive = environment.Milliseconds("PROXY_CACHE_TTL_MS", TimeSpan.FromSeconds(5)),
-                CacheMaxEntries = environment.Integer("PROXY_CACHE_MAX_ENTRIES", 1000),
+                RedisConnection = ParseRedisConnection(environment.Text("PROXY_REDIS", "redis:6379")),
+                RedisKeyPrefix = ParseKeyPrefix(environment.Text("PROXY_REDIS_PREFIX", "proxy:cache")),
+                RedisOperationTimeout = environment.Milliseconds(
+                    "PROXY_REDIS_TIMEOUT_MS", TimeSpan.FromMilliseconds(200)),
                 UpstreamTimeout = environment.Milliseconds("PROXY_UPSTREAM_TIMEOUT_MS", TimeSpan.FromSeconds(2)),
                 MaxAttempts = environment.Integer("PROXY_MAX_ATTEMPTS", 3),
                 BackoffBase = environment.Milliseconds("PROXY_BACKOFF_BASE_MS", TimeSpan.FromMilliseconds(50)),
@@ -76,6 +88,33 @@ namespace ReverseProxy.Configuration
                 throw new InvalidDataException($"{name} must be true or false, not '{value}'");
             }
             return parsed;
+        }
+
+        // Parsed by the client library itself, so what is accepted here is exactly
+        // what it can connect to later.
+        private static string ParseRedisConnection(string value)
+        {
+            try
+            {
+                ConfigurationOptions.Parse(value);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new InvalidDataException($"PROXY_REDIS is not a Redis endpoint: '{value}'", ex);
+            }
+            return value;
+        }
+
+        // The prefix is wrapped in a hash tag to build the keys, so it carries no
+        // braces of its own and no whitespace.
+        private static string ParseKeyPrefix(string value)
+        {
+            if (value.Any(char.IsWhiteSpace) || value.Contains('{') || value.Contains('}'))
+            {
+                throw new InvalidDataException(
+                    $"PROXY_REDIS_PREFIX must not contain whitespace or braces: '{value}'");
+            }
+            return value;
         }
 
         private static IPAddress ParseIp(string value)
