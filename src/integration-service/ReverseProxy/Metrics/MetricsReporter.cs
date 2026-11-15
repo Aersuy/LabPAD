@@ -29,6 +29,7 @@ namespace ReverseProxy.Metrics
                 CacheHits = hits,
                 CacheMisses = misses,
                 CacheInvalidations = _metrics.Read(ProxyEvent.CacheInvalidation),
+                CacheStoresSkipped = _metrics.Read(ProxyEvent.CacheStoreSkipped),
                 CachedEntries = _cache.Count,
                 CacheHitRatio = HitRatio(hits, misses),
                 UpstreamAttempts = _metrics.Read(ProxyEvent.UpstreamAttempt),

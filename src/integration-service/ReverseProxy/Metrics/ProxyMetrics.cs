@@ -8,6 +8,9 @@ namespace ReverseProxy.Metrics
         CacheHit,
         CacheMiss,
         CacheInvalidation,
+        // A read whose reply was not stored because a write invalidated the cache
+        // while the read was in flight (or the cache was holding off after one).
+        CacheStoreSkipped,
         UpstreamAttempt,
         UpstreamFailure,
         Retry,

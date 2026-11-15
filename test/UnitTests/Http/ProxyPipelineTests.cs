@@ -322,17 +322,84 @@ namespace UnitTests.Http
             Assert.Equal(1, proxy.Metrics.Read(ProxyEvent.CacheInvalidation));
         }
 
+        // A 5xx does not prove the write was not applied (the node may have stored it
+        // and failed afterwards), so it invalidates too.
         [Fact]
-        public async Task AFailedWriteDoesNotInvalidateAnything()
+        public async Task AWriteThatFailsWithAServerErrorStillInvalidates()
         {
             using ProxyHarness proxy = new ProxyPipelineBuilder().WithUpstreams("dw-1").Build();
             await proxy.GetAsync(CachedPath);
-            proxy.Handler.Respond("dw-1:7001", UpstreamBehavior.ServerError());
+            proxy.Handler.Respond("dw-1:7001",
+                UpstreamBehavior.ForMethod("PUT", UpstreamBehavior.ServerError(), UpstreamBehavior.Ok("{}")));
 
             await proxy.PutAsync("/messages/0194f0c0-0000-7000-8000-000000000001");
 
-            Assert.Equal(0, proxy.Metrics.Read(ProxyEvent.CacheInvalidation));
+            Assert.Equal(1, proxy.Metrics.Read(ProxyEvent.CacheInvalidation));
+            Assert.False((await proxy.GetAsync(CachedPath)).FromCache);
+        }
+
+        // The write timed out at the proxy, but the node may still apply it. The cache is
+        // invalidated and nothing is stored for one TTL, after which caching resumes.
+        [Fact]
+        public async Task AWriteThatTimesOutStillInvalidatesAndHoldsTheCacheOffForOneTtl()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder()
+                .WithUpstreams("dw-1")
+                .With("PROXY_UPSTREAM_TIMEOUT_MS", "100")
+                .With("PROXY_MAX_ATTEMPTS", "1")
+                .Build();
+            proxy.Handler.Respond("dw-1:7001",
+                UpstreamBehavior.ForMethod("PUT", UpstreamBehavior.Hang(), UpstreamBehavior.Ok("""{"total":1}""")));
+            await proxy.GetAsync(CachedPath);
+
+            ProxyResponse write = await proxy.PutAsync("/messages/0194f0c0-0000-7000-8000-000000000001");
+            ProxyResponse firstRead = await proxy.GetAsync(CachedPath);
+            ProxyResponse secondRead = await proxy.GetAsync(CachedPath);
+
+            Assert.Equal(503, write.StatusCode);
+            Assert.False(firstRead.FromCache);
+            Assert.False(secondRead.FromCache);
+            Assert.True(proxy.Metrics.Read(ProxyEvent.CacheStoreSkipped) >= 2);
+
+            proxy.Clock.Advance(TimeSpan.FromSeconds(5));
+            await proxy.GetAsync(CachedPath);
             Assert.True((await proxy.GetAsync(CachedPath)).FromCache);
+        }
+
+        // The race the generation counter closes: a GET reaches the node before a PUT,
+        // its reply (the old value) comes back after the PUT invalidated, and it must
+        // not be stored, or the old value would be served until the TTL ran out.
+        [Fact]
+        public async Task AReadThatStartedBeforeAWriteDoesNotPutTheOldReplyBackInTheCache()
+        {
+            using ProxyHarness proxy = new ProxyPipelineBuilder()
+                .With("PROXY_UPSTREAM_TIMEOUT_MS", "5000")
+                .Build();
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            proxy.Handler.Respond("dw-1:7001", UpstreamBehavior.Gated(gate.Task, """{"total":0}"""));
+            proxy.Handler.Respond("dw-2:7001", UpstreamBehavior.Ok("""{"total":1}"""));
+
+            // Round robin: the read starts at dw-1, where it is held, the write at dw-2.
+            Task<ProxyResponse> readBeforeWrite = proxy.GetAsync(CachedPath);
+            await WaitUntilAsync(() => proxy.Handler.CallsTo("dw-1:7001") == 1);
+            await proxy.PutAsync("/messages/0194f0c0-0000-7000-8000-000000000001");
+            gate.SetResult();
+            ProxyResponse stale = await readBeforeWrite;
+
+            ProxyResponse next = await proxy.GetAsync(CachedPath);
+
+            Assert.Equal("""{"total":0}""", Body(stale));
+            Assert.False(next.FromCache);
+            Assert.Equal(1, proxy.Metrics.Read(ProxyEvent.CacheStoreSkipped));
+        }
+
+        private static async Task WaitUntilAsync(Func<bool> condition)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!condition())
+            {
+                await Task.Delay(5, timeout.Token);
+            }
         }
 
         [Fact]

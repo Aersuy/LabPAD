@@ -32,6 +32,7 @@ namespace http_contracts.Contracts
         public long CacheHits { get; set; }
         public long CacheMisses { get; set; }
         public long CacheInvalidations { get; set; }
+        public long CacheStoresSkipped { get; set; }
         public long CachedEntries { get; set; }
         public double CacheHitRatio { get; set; }
         public long UpstreamAttempts { get; set; }
