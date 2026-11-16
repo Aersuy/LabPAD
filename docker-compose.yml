@@ -184,8 +184,10 @@ services:
       - proxy
     environment:
       WAREHOUSE_URL: "http://proxy:7000"
+      # Directories, not files: every instance writes effects-http-<name>.log and
+      # receiver-http-<name>.log, so several receivers can run at the same time.
       RECEIVER_EFFECTS_DIR: "/data"
-      RECEIVER_LOG_PATH: "/data/receiver-http.log"
+      RECEIVER_LOG_DIR: "/data"
     volumes:
       - receiver-http-data:/data
 
@@ -199,7 +201,8 @@ services:
       - proxy
     environment:
       WAREHOUSE_URL: "http://proxy:7000"
-      SENDER_LOG_PATH: "/data/sender-http.log"
+      # Same here: sender-http-<container id>.log unless SENDER_NAME says otherwise.
+      SENDER_LOG_DIR: "/data"
     volumes:
       - sender-http-data:/data
 

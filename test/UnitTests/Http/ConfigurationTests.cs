@@ -1,6 +1,7 @@
 using DataWarehouse.Configuration;
 using DataWarehouse.Infrastructure;
 using http_contracts.Configuration;
+using receiversHttp;
 using ReverseProxy.Configuration;
 using ReverseProxy.Routing;
 
@@ -139,6 +140,85 @@ namespace UnitTests.Http
         {
             Assert.Throws<InvalidDataException>(
                 () => ProxySettings.FromEnvironment(WithUpstreams(("PROXY_REDIS_PREFIX", prefix))));
+        }
+    }
+
+    // Several receivers run side by side, each with its own identity, its own effect
+    // file and its own log file.
+    public class ReceiverSettingsTests
+    {
+        private static EnvironmentReader Reader(params (string Key, string Value)[] values) =>
+            new(values.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.OrdinalIgnoreCase));
+
+        [Fact]
+        public void TheLogAndTheEffectFileCarryTheReceiverName()
+        {
+            EnvironmentReader environment = Reader(("RECEIVER_LOG_DIR", "/data"), ("RECEIVER_EFFECTS_DIR", "/data"));
+
+            ReceiverSettings settings = ReceiverSettings.Create("alice", ["orders"], environment);
+
+            Assert.Equal(Path.Combine("/data", "receiver-http-alice.log"), ReceiverSettings.ResolveLogPath("alice", environment));
+            Assert.Equal(Path.Combine("/data", "effects-http-alice.log"), settings.EffectsPath);
+        }
+
+        [Fact]
+        public void TwoReceiversWithDifferentNamesDoNotShareALogFile()
+        {
+            EnvironmentReader environment = Reader(("RECEIVER_LOG_DIR", "/data"));
+
+            Assert.NotEqual(
+                ReceiverSettings.ResolveLogPath("alice", environment),
+                ReceiverSettings.ResolveLogPath("bob", environment));
+        }
+
+        // One run, one file: an explicit path is what a single receiver outside docker
+        // would set, and it still wins.
+        [Fact]
+        public void AnExplicitLogPathWins()
+        {
+            EnvironmentReader environment = Reader(
+                ("RECEIVER_LOG_PATH", "/tmp/one.log"), ("RECEIVER_LOG_DIR", "/data"));
+
+            Assert.Equal("/tmp/one.log", ReceiverSettings.ResolveLogPath("alice", environment));
+        }
+
+        [Fact]
+        public void WithNoDirectoryTheLogIsWrittenNextToTheClient()
+        {
+            Assert.Equal("receiver-http-alice.log", ReceiverSettings.ResolveLogPath("alice", Reader()));
+        }
+
+        // The name is the identity, so it is normalized the same way everywhere.
+        [Fact]
+        public void TheNameIsNormalizedIntoTheFileNameAndTheIdentity()
+        {
+            EnvironmentReader environment = Reader(("RECEIVER_LOG_DIR", "/data"));
+
+            ReceiverSettings settings = ReceiverSettings.Create("  Alice  ", ["orders"], environment);
+
+            Assert.Equal("alice", settings.Name);
+            Assert.Equal(ReceiverSettings.ResolveLogPath("alice", environment), ReceiverSettings.ResolveLogPath("  Alice  ", environment));
+        }
+
+        [Theory]
+        [InlineData("orders", new[] { "orders" })]
+        [InlineData("orders,billing", new[] { "orders", "billing" })]
+        [InlineData(" orders , billing ", new[] { "orders", "billing" })]
+        [InlineData("orders,,billing", new[] { "orders", "billing" })]
+        public void SubjectsAreReadAsACommaSeparatedList(string raw, string[] expected)
+        {
+            Assert.Equal(expected, ReceiverSettings.ParseSubjects(raw));
+        }
+
+        // A receiver without a subject would subscribe to nothing and never be delivered to.
+        [Theory]
+        [InlineData("")]
+        [InlineData("  ")]
+        [InlineData(",")]
+        [InlineData(null)]
+        public void AReceiverWithoutSubjectsIsRejected(string? raw)
+        {
+            Assert.Throws<InvalidDataException>(() => ReceiverSettings.ParseSubjects(raw));
         }
     }
 

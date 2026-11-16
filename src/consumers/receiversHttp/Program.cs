@@ -6,24 +6,29 @@ using receiversHttp;
 using shared.Logging;
 
 // Part 3 receiver. It talks to the proxy, never to a warehouse node directly.
+// Several receivers run side by side, so the identity comes first: the log file is
+// named after it, the way the effect file already is.
 EnvironmentReader environment = EnvironmentReader.FromProcess();
-var logger = new FileLogger(environment.Text("RECEIVER_LOG_PATH", "receiver-http.log"));
+
+ReceiverSettings settings;
+FileLogger logger;
+try
+{
+    string name = ResolveName(environment);
+    logger = new FileLogger(ReceiverSettings.ResolveLogPath(name, environment));
+    settings = ReceiverSettings.Create(name, ResolveSubjects(environment), environment);
+}
+catch (InvalidDataException ex)
+{
+    // Before the log file has a name there is nowhere to write but the console.
+    Console.Error.WriteLine(ex.Message);
+    return;
+}
 
 ClientEndpointSettings endpoint = ClientEndpointSettings.Create(
     ResolveUrl(environment),
     ResolveFormat(environment),
     environment.Integer("WAREHOUSE_TIMEOUT_MS", 10000));
-
-ReceiverSettings settings;
-try
-{
-    settings = ReceiverSettings.Create(ResolveName(environment), ReadSubjects(), environment);
-}
-catch (InvalidDataException ex)
-{
-    logger.Log("Receiver", "Error", ex.Message);
-    return;
-}
 
 using HttpClient http = WarehouseClientFactory.CreateHttpClient(endpoint);
 var warehouse = new WarehouseClient(http, endpoint.Format);
@@ -43,13 +48,9 @@ static string ResolveFormat(EnvironmentReader environment) =>
 static string ResolveName(EnvironmentReader environment) =>
     Resolve(environment, "RECEIVER_NAME", "Give receiver username");
 
-static List<string> ReadSubjects()
-{
-    Console.WriteLine("Give subjects to subscribe to (comma separated)");
-    return (Console.ReadLine() ?? string.Empty)
-        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-        .ToList();
-}
+static IReadOnlyList<string> ResolveSubjects(EnvironmentReader environment) =>
+    ReceiverSettings.ParseSubjects(
+        Resolve(environment, "RECEIVER_SUBJECTS", "Give subjects to subscribe to (comma separated)"));
 
 static string Resolve(EnvironmentReader environment, string variable, string prompt)
 {

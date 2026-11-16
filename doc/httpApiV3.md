@@ -302,7 +302,13 @@ Proxy: `PROXY_BIND_IP`, `PROXY_BIND_PORT`, `PROXY_LOG_PATH`, `PROXY_UPSTREAMS` (
 `PROXY_MAX_CLIENT_CONNECTIONS` (0 = fara limita).
 
 Clienti: `WAREHOUSE_URL`, `WAREHOUSE_FORMAT` (`json`/`xml`), `WAREHOUSE_TIMEOUT_MS`, plus `RECEIVER_NAME`,
-`RECEIVER_POLL_MS`, `RECEIVER_BATCH_SIZE`, `RECEIVER_EXTEND_MS`, `RECEIVER_EFFECTS_DIR`.
+`RECEIVER_SUBJECTS` (lista separata prin virgula; fara ea, receiverul intreaba), `RECEIVER_POLL_MS`,
+`RECEIVER_BATCH_SIZE`, `RECEIVER_EXTEND_MS`, `RECEIVER_EFFECTS_DIR`, `RECEIVER_LOG_DIR` si, pentru sender,
+`SENDER_NAME` (implicit numele masinii, adica id-ul containerului) si `SENDER_LOG_DIR`.
+
+Fisierele de log si de efecte sunt **per instanta**: `receiver-http-<nume>.log`, `effects-http-<nume>.log`,
+`sender-http-<nume>.log`, ca mai multi clienti sa poata rula in acelasi timp fara sa se bata pe acelasi
+fisier. `RECEIVER_LOG_PATH` / `SENDER_LOG_PATH` raman valabile si au prioritate, pentru o rulare singura.
 
 LoadTest: `LOAD_CONCURRENCY`, `LOAD_DURATION_MS`, `LOAD_WARMUP_MS`, `LOAD_READ_PERCENT`, `LOAD_SUBJECT`,
 `LOAD_PAGE_LIMIT`, `LOAD_SEED`; pentru `--scenarios`: `LOAD_SCENARIOS` (lista, implicit toate),

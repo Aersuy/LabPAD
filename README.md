@@ -39,25 +39,67 @@ The same system over HTTP. The broker is replaced by three data-warehouse nodes 
 one store, and the clients reach them only through the reverse proxy. The proxy caches the
 safe reads in Redis, so the cache and its invalidation are shared by every proxy instance.
 
-Start the warehouses, Redis and the proxy
+### 1. Start the stack
 
-  docker compose up -d proxy
+  bash tools/stack/up.sh
 
-Then in separate terminals
+  powershell -ExecutionPolicy Bypass -File tools/stack/up.ps1
+
+It starts Redis, the three warehouse nodes and the proxy, waits until a node answers
+through the proxy, and prints the commands below. The plain compose equivalent is
+"docker compose up -d proxy": its depends_on pulls the nodes and Redis along, but it
+returns before the nodes are ready.
+
+### 2. Add receivers, one per terminal
 
   docker compose run --rm receiver-http
 
+It asks for a receiver name, the subjects to subscribe to (comma separated) and the
+payload format (json or xml, empty for json). Give those three as variables instead and
+it starts without asking anything, which is what to use for a second or third receiver:
+
+  docker compose run --rm -e WAREHOUSE_FORMAT=json -e RECEIVER_NAME=alice -e RECEIVER_SUBJECTS=orders receiver-http
+
+  docker compose run --rm -e WAREHOUSE_FORMAT=xml -e RECEIVER_NAME=bob -e RECEIVER_SUBJECTS=orders,billing receiver-http
+
+Add -d to either one to leave it running in the background instead of holding the
+terminal (docker logs <container> shows what it is doing).
+
+Add as many as you like. The name is the identity: it is hashed into the receiver id,
+so a receiver keeps its subscription and its place in the delivery state across
+restarts. Two receivers started with different names both get every message of a
+subject they share; two started with the *same* name are a competing pair on one
+subscription, and each message goes to whichever of them pulls it first.
+
+### 3. Add senders
+
   docker compose run --rm sender-http
 
-The clients use http://proxy:7000 and ask for the payload format (json or xml).
+It asks for the subjects and the content of each message, then offers to print what
+happened to it: one delivery line per subscribed receiver, with its state and attempts.
+Several senders can run at once.
 
-The API is reachable from the host too:
+### 4. Watch what happened
 
-  curl http://localhost:7000/messages?limit=4
+  curl http://localhost:7000/messages?limit=5
 
-  curl -H "Accept: application/xml" http://localhost:7000/messages?limit=4
+  curl -H "Accept: application/xml" http://localhost:7000/messages?limit=5
 
   curl http://localhost:7000/metrics
+
+Each receiver writes its own files on the receiver volume, named after it:
+effects-http-<name>.log (what it actually did, once per message) and
+receiver-http-<name>.log (its own log). To read them:
+
+  docker compose run --rm --no-deps --entrypoint sh receiver-http -c 'ls /data && cat /data/effects-http-*.log'
+
+### 5. Stop it
+
+  bash tools/stack/down.sh
+
+  powershell -ExecutionPolicy Bypass -File tools/stack/down.ps1
+
+Only the part 3 services are stopped and no volume is removed, so the store survives.
 
 The cache is shared, which a second proxy instance on port 7010 shows: a read cached
 through one instance is a hit on the other, and a write through either invalidates both.
