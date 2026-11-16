@@ -10,10 +10,9 @@ set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 # Stop at once if a tool is missing, instead of waiting for a proxy that never started.
-for tool in docker curl; do
-  command -v "$tool" >/dev/null || { echo "'$tool' was not found, install it and run again"; exit 1; }
-done
-docker info >/dev/null 2>&1 || { echo "Docker is installed but not running, start it and run again"; exit 1; }
+. tools/lib/require-docker.sh
+command -v curl >/dev/null || { echo "'curl' was not found, install it and run again"; exit 1; }
+docker_is_reachable || { explain_unreachable_docker; exit 1; }
 
 echo "Starting Redis, the warehouse nodes and the proxy..."
 docker compose up -d --build redis dw-1 dw-2 dw-3 proxy || { echo "docker compose up failed"; exit 1; }

@@ -4,6 +4,14 @@
 * text=auto
 
 ###############################################################################
+# Shell scripts keep LF even when checked out on Windows. bash reads a CR as part
+# of the command, so a CRLF copy fails on its first line ("invalid option" on
+# "set -uo pipefail", then "$'': command not found"). This matters here because
+# core.autocrlf is true and "* text=auto" above would otherwise hand bash CRLF.
+###############################################################################
+*.sh text eol=lf
+
+###############################################################################
 # Set default behavior for command prompt diff.
 #
 # This is need for earlier builds of msysgit that does not have it on by

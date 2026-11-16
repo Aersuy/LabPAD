@@ -10,8 +10,8 @@
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-command -v docker >/dev/null || { echo "'docker' was not found"; exit 1; }
-docker info >/dev/null 2>&1 || { echo "Docker is not running, nothing to stop"; exit 0; }
+. tools/lib/require-docker.sh
+docker_is_reachable || { explain_unreachable_docker; echo "Nothing was stopped."; exit 1; }
 
 docker compose stop proxy-2 proxy dw-1 dw-2 dw-3 redis
 echo "Stopped. The interactive clients, if any are still open, end with Ctrl+C."
