@@ -49,3 +49,21 @@ token-ul MCP, chei de acces) nu apar: sunt inlocuite cu `<...>`.
 | 24 | `bash -n tools/cloud/*.sh deploy/deploy.sh` | sintaxa scripturilor | fara erori |
 | 25 | `docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml config --quiet` | fisierul override al topologiei cloud | valid |
 | 26 | `docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml up -d --build proxy mcp nginx` | topologia cloud local: PostgreSQL, 3 noduri, proxy, Redis, MCP, nginx | vezi sectiunea 5 |
+| 27 | `cat >> .dockerignore` (`**/.terraform`, `infra/`, `deploy/`, `doc/`) | build-ul lua minute: contextul Docker includea cache-ul de provideri Terraform (809 MB) | contextul redus, build normal |
+| 28 | `docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml up -d --force-recreate proxy mcp nginx` | dupa build, un container ramas din rularea intrerupta ("No such container") | toate 8 servicii `running` |
+
+## 5. Verificarea locala a topologiei cloud (prin nginx, ca prin API Gateway)
+
+| # | Comanda | Scop | Rezultat |
+| --- | --- | --- | --- |
+| 29 | `curl http://localhost:8080/health` | lantul nginx -> proxy -> nod -> PostgreSQL | `{"node":"dw-1","status":"ok","faultActive":false}` |
+| 30 | `curl -o /dev/null -w "%{http_code}" http://localhost:8080/admin/fault` si `.../proxy/admin/cache` | instrumentele de laborator nu sunt publice | `403`, `403` |
+| 31 | `curl -X PUT .../subscriptions/alice -d '{"receiverName":"alice","subjects":["orders"]}'` | abonament | `receiverId f96ec71b-...` |
+| 32 | `curl -X PUT .../messages/<id> -d '{... "subjects":["orders"],"content":"hello cloud"}'` | publicare, stocare in PostgreSQL | `"duplicate":false,"targetReceivers":1` |
+| 33 | `curl -X POST .../mcp/nope` | token gresit | `404` |
+| 34 | `curl -X POST .../mcp/<token> -d '{"method":"initialize",...}'` | handshake MCP | `serverInfo.name = labpad-warehouse` |
+| 35 | `tools/call get_system_health` | verdictul | `"verdict":"healthy"`, trei noduri `Closed` |
+| 36 | `tools/call find_undelivered_messages {"scan":5}` | mesajul neconfirmat de alice e gasit | `"withProblems":1`, status `Pending` |
+| 37 | `tools/call set_node_fault {"node":"dw-2","failurePercent":100}` + 30 x `curl .../messages?...` + `get_system_health` | experiment de rezilienta condus prin MCP | `"verdict":"degraded"`, dw-2 `breakerState: Open`, `"failedRequests":0` (proxy-ul a ocolit nodul), constatarea "dw-2: circuit breaker is Open" |
+| 38 | `tools/call set_node_fault {"node":"dw-2"}` | curatarea experimentului | `failurePercent: 0` |
+| 39 | `docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml stop` | oprirea stack-ului local | oprit |
