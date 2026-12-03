@@ -122,9 +122,39 @@ See doc/httpApiV3.md for the HTTP methods, the format choice, the proxy policies
 (cache TTL, invalidation and its Redis store, round robin, timeout, backoff with jitter,
 circuit breaker, concurrency limiting) and how to reproduce the measurements.
 
+## Part 4 (cloud: AWS, CI/CD, Terraform, MCP server for Claude)
+
+The part 3 system deployed on AWS: two EC2 instances running the containers (images in ECR),
+the store on Amazon RDS for PostgreSQL, the proxy cache on ElastiCache, HTTPS through API Gateway,
+logs in CloudWatch. Terraform creates all of it; GitHub Actions tests every push and deploys the
+deploy branches when the tests pass. An MCP server lets Claude (custom connector) check the health
+of the system, find undelivered messages, read the logs and run fault-injection experiments.
+
+  bash tools/cloud/infra-up.sh        # create the AWS environment (terraform)
+  bash tools/cloud/build-images.sh    # build and push the images to ECR
+  bash tools/cloud/deploy.sh          # deploy to the instances, smoke test
+  bash tools/cloud/mcp-url.sh         # URL of the Claude custom connector (secret)
+  bash tools/cloud/infra-down.sh      # remove everything
+
+The same topology locally (PostgreSQL instead of SQLite, nginx on :8080, MCP at /mcp/local-token-0123456789):
+
+  docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml up -d --build proxy mcp nginx
+
+The MCP server alone, next to the part 3 stack (anonymous, http://localhost:7100/mcp):
+
+  docker compose up -d mcp
+
+Architecture, diagram, verification and the connector setup: doc/cloudV4.md.
+Design decisions: doc/adr/0009 to 0013. Every command run, with its result: doc/commands-log.md.
+
 ## Tests
 
   dotnet test LabPAD.sln
+
+The PostgreSQL integration tests (part 4 store) run when a server is given, as in CI:
+
+  docker run -d --name pg -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:16-alpine
+  LABPAD_TEST_POSTGRES="Host=localhost;Port=55432;Username=postgres;Password=test;Database=postgres" dotnet test LabPAD.sln
 
 ## Rebuild after code changes
 

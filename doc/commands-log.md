@@ -1,0 +1,51 @@
+# Jurnalul comenzilor - partea 4
+
+Toate comenzile rulate pentru partea 4, in ordine, cu scopul si rezultatul. Shell: Git Bash pe
+Windows 11 (unde scrie PowerShell, comanda a rulat in PowerShell 7). Valorile secrete (parole,
+token-ul MCP, chei de acces) nu apar: sunt inlocuite cu `<...>`.
+
+## 1. Pregatire
+
+| # | Comanda | Scop | Rezultat |
+| --- | --- | --- | --- |
+| 1 | `pdftotext -layout "PAD L3.pdf" l3.txt`, `pdftotext -layout "PAD L3.1.pdf" l31.txt` | citirea indicatiilor metodice (cursurile L3 si L3.1) | text extras |
+| 2 | `git clone https://github.com/Aersuy/LabPAD LabPAD` | codul laboratoarelor precedente | clonat |
+| 3 | `git checkout -b lab4 origin/lab3` | branch nou pentru partea 4, pornind de la partea 3 | branch `lab4` |
+| 4 | `dotnet --list-sdks`, `docker --version`, `gh auth status` | uneltele disponibile | .NET 8 si 9, Docker 29.8, GitHub CLI autentificat |
+| 5 | `dotnet test LabPAD.sln` | linia de baza inainte de modificari | 326 teste trecute |
+| 6 | PowerShell: `winget install --id Hashicorp.Terraform -e` | Terraform (IaC) | Terraform v1.17.2 |
+| 7 | PowerShell: `winget install --id Amazon.AWSCLI -e` | AWS CLI | aws-cli/2.43.2 |
+| 8 | `dotnet package search ModelContextProtocol.AspNetCore --prerelease` | versiunea SDK-ului MCP oficial | 2.4.0 |
+| 9 | `dotnet package search Npgsql.EntityFrameworkCore.PostgreSQL --exact-match` | providerul EF Core pentru PostgreSQL compatibil cu EF 9 | 9.0.4 |
+
+## 2. Store PostgreSQL (RDS) - cod si teste
+
+| # | Comanda | Scop | Rezultat |
+| --- | --- | --- | --- |
+| 10 | `docker run -d --name labpad-pg-test -e POSTGRES_PASSWORD=<...> -p 55432:5432 postgres:16-alpine` | un PostgreSQL local, acelasi motor ca RDS, pentru testele de integrare | container pornit |
+| 11 | `LABPAD_TEST_POSTGRES="Host=localhost;Port=55432;..." dotnet test LabPAD.sln` | testele, inclusiv cele noi pe PostgreSQL | prima rulare: 1 test picat (asteptare gresita in test: contractul HTTP normalizeaza ora la UTC); corectat |
+| 12 | aceeasi comanda | dupa corectura | 337 trecute |
+| 13 | `dotnet test LabPAD.sln` (fara PostgreSQL) | testele de integrare trebuie sa fie "skipped", nu picate | 331 trecute, 6 skipped |
+
+## 3. Server MCP
+
+| # | Comanda | Scop | Rezultat |
+| --- | --- | --- | --- |
+| 14 | `dotnet new web` + `dotnet add package ModelContextProtocol.AspNetCore --version 2.4.0` (proiect de proba) | verificarea API-ului SDK-ului | compileaza |
+| 15 | `curl -X POST http://127.0.0.1:5199/mcp -H "Accept: application/json,text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"initialize",...}'` | protocolul MCP peste HTTP, de mana | raspuns `initialize` si `tools/call` corecte |
+| 16 | `dotnet sln LabPAD.sln add --solution-folder src/integration-service src/integration-service/WarehouseMcp/WarehouseMcp.csproj` | proiectul nou in solutie | adaugat |
+| 17 | `dotnet add test/UnitTests/UnitTests.csproj reference src/integration-service/WarehouseMcp/WarehouseMcp.csproj` | testele il pot folosi | adaugat |
+| 18 | `dotnet build src/integration-service/WarehouseMcp` | build | avertisment: AWSSDK.Core 4.1 aduce System.IO.Hashing 11 (doar .NET 10) |
+| 19 | `dotnet package search AWSSDK.CloudWatchLogs --exact-match` | o versiune fara acea dependinta | 4.0.108.2 (AWSSDK.Core 4.0.103), build fara avertismente |
+| 20 | `dotnet test LabPAD.sln` | testele MCP | 9 picate: rutarea rula inaintea middleware-ului care rescrie `/mcp/<token>`; corectat cu `UseRouting()` explicit |
+| 21 | `dotnet test LabPAD.sln` | dupa corectura | 1 picat: SDK-ul ascunde mesajul exceptiilor obisnuite; erorile uneltelor sunt acum `McpException` |
+| 22 | `dotnet test LabPAD.sln` | toate | 361 trecute, 6 skipped (PostgreSQL) |
+
+## 4. Infrastructura si livrare (fisiere)
+
+| # | Comanda | Scop | Rezultat |
+| --- | --- | --- | --- |
+| 23 | `terraform fmt && terraform init -backend=false && terraform validate` (in `infra/terraform`) | sintaxa si coerenta configurarii | "The configuration is valid." |
+| 24 | `bash -n tools/cloud/*.sh deploy/deploy.sh` | sintaxa scripturilor | fara erori |
+| 25 | `docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml config --quiet` | fisierul override al topologiei cloud | valid |
+| 26 | `docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml up -d --build proxy mcp nginx` | topologia cloud local: PostgreSQL, 3 noduri, proxy, Redis, MCP, nginx | vezi sectiunea 5 |
