@@ -1,0 +1,97 @@
+# Part 4, edge instance: the public entry point of the system on AWS.
+#
+#   API Gateway (HTTPS) -> nginx :80 -> proxy :7000 -> dw-1..dw-3 on the warehouse instance
+#                                    -> mcp   :7100 (Claude custom connector, /mcp/<token>)
+#
+# The values come from .env, written by deploy.sh from the instance settings and the
+# SSM parameters, so no secret is stored in the repository or on the image.
+# Every container ships its console output to CloudWatch Logs, one stream per service.
+x-aws-logs: &aws-logs
+  awslogs-region: ${AWS_REGION}
+  awslogs-group: ${LOG_GROUP}
+
+services:
+  # The reverse proxy of part 3, unchanged: only its configuration is different. The
+  # upstreams are the three nodes on the warehouse instance, the cache is ElastiCache.
+  proxy:
+    image: ${REGISTRY}/labpad/reverse-proxy:${VERSION}
+    restart: unless-stopped
+    environment:
+      PROXY_BIND_IP: "0.0.0.0"
+      PROXY_BIND_PORT: "7000"
+      PROXY_LOG_PATH: "/app/data/proxy.log"
+      PROXY_UPSTREAMS: "dw-1=http://${WAREHOUSE_HOST}:7001,dw-2=http://${WAREHOUSE_HOST}:7002,dw-3=http://${WAREHOUSE_HOST}:7003"
+      PROXY_CACHE_TTL_MS: "5000"
+      PROXY_REDIS: "${REDIS_ENDPOINT}"
+      # A managed cache is one network hop further than a container on the same host.
+      PROXY_REDIS_TIMEOUT_MS: "300"
+      PROXY_UPSTREAM_TIMEOUT_MS: "2000"
+      PROXY_MAX_ATTEMPTS: "3"
+      PROXY_BREAKER_FAILURES: "5"
+      PROXY_BREAKER_OPEN_MS: "5000"
+      PROXY_BULKHEAD_CAPACITY: "32"
+      DOTNET_gcServer: "0"
+    ports:
+      - "127.0.0.1:7000:7000"
+    volumes:
+      - proxy-data:/app/data
+    mem_limit: 256m
+    logging:
+      driver: awslogs
+      options:
+        <<: *aws-logs
+        awslogs-stream: proxy
+
+  # The MCP server Claude connects to. It reaches the system like any client, through
+  # the proxy, and the nodes directly only for the fault-injection switch.
+  mcp:
+    image: ${REGISTRY}/labpad/warehouse-mcp:${VERSION}
+    restart: unless-stopped
+    depends_on:
+      - proxy
+    environment:
+      MCP_BIND_IP: "0.0.0.0"
+      MCP_BIND_PORT: "7100"
+      MCP_LOG_PATH: "/app/data/mcp.log"
+      MCP_WAREHOUSE_URL: "http://proxy:7000"
+      MCP_NODES: "dw-1=http://${WAREHOUSE_HOST}:7001,dw-2=http://${WAREHOUSE_HOST}:7002,dw-3=http://${WAREHOUSE_HOST}:7003"
+      MCP_ACCESS_TOKEN: "${MCP_ACCESS_TOKEN}"
+      MCP_OPERATIONS_ENABLED: "true"
+      MCP_LOG_GROUP: "${LOG_GROUP}"
+      AWS_REGION: "${AWS_REGION}"
+      LABPAD_VERSION: "${VERSION}"
+      LABPAD_ENVIRONMENT: "aws"
+      DOTNET_gcServer: "0"
+    ports:
+      - "127.0.0.1:7100:7100"
+    volumes:
+      - mcp-data:/app/data
+    mem_limit: 192m
+    logging:
+      driver: awslogs
+      options:
+        <<: *aws-logs
+        awslogs-stream: mcp
+
+  # Classic reverse proxy in front of both: one public port, path routing, and the
+  # admin endpoints of part 3 (fault injection, cache switch) kept off the internet.
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - proxy
+      - mcp
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    mem_limit: 64m
+    logging:
+      driver: awslogs
+      options:
+        <<: *aws-logs
+        awslogs-stream: nginx
+
+volumes:
+  proxy-data:
+  mcp-data:

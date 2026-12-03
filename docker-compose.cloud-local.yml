@@ -1,0 +1,48 @@
+# Part 4 topology on one machine, to try the cloud configuration before deploying it:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml up -d --build proxy mcp nginx
+#
+# - the warehouse nodes use a PostgreSQL server (the engine of Amazon RDS) instead of the
+#   shared SQLite file,
+# - nginx with the exact configuration of the edge instance sits in front, on :8080,
+#   so http://localhost:8080/... behaves like the public API Gateway URL (minus TLS),
+# - the MCP server is reached through nginx at /mcp/<token>, as Claude reaches it.
+x-postgres-store: &postgres-store
+  DW_DB_PROVIDER: "postgres"
+  DW_DB_CONNECTION: "Host=postgres;Port=5432;Database=labpad;Username=labpad;Password=labpad-local"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: labpad
+      POSTGRES_USER: labpad
+      POSTGRES_PASSWORD: labpad-local
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  dw-1:
+    depends_on: [postgres]
+    environment: *postgres-store
+  dw-2:
+    depends_on: [postgres]
+    environment: *postgres-store
+  dw-3:
+    depends_on: [postgres]
+    environment: *postgres-store
+
+  mcp:
+    environment:
+      MCP_ALLOW_ANONYMOUS: "false"
+      MCP_ACCESS_TOKEN: "local-token-0123456789"
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on: [proxy, mcp]
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/edge/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  postgres-data:

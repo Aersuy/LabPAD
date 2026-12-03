@@ -27,4 +27,9 @@ README.md
 !.git/HEAD
 !.git/config
 !.git/packed-refs
-!.git/refs/heads/**
+!.git/refs/heads/**# Part 4: not needed in any image, and the Terraform provider cache alone is ~800 MB.
+**/.terraform
+infra/
+deploy/
+doc/
+test-results/

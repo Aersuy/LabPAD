@@ -1,0 +1,69 @@
+# Part 4, warehouse instance: the three data-warehouse nodes of part 3.
+#
+# They no longer share a volume: the store is a PostgreSQL database on Amazon RDS
+# (ADR 0009), so the nodes could just as well run on three instances. They differ
+# only in their name and published port; only the edge instance may reach them
+# (security group), and only the warehouse instance may reach the database.
+x-aws-logs: &aws-logs
+  awslogs-region: ${AWS_REGION}
+  awslogs-group: ${LOG_GROUP}
+
+x-warehouse: &warehouse
+  image: ${REGISTRY}/labpad/data-warehouse:${VERSION}
+  restart: unless-stopped
+  mem_limit: 256m
+  volumes:
+    - warehouse-logs:/app/data
+
+x-warehouse-environment: &warehouse-environment
+  DW_BIND_IP: "0.0.0.0"
+  DW_BIND_PORT: "7001"
+  DW_DB_PROVIDER: "postgres"
+  DW_DB_CONNECTION: "${DB_CONNECTION}"
+  DOTNET_gcServer: "0"
+
+services:
+  dw-1:
+    <<: *warehouse
+    environment:
+      <<: *warehouse-environment
+      DW_NODE_NAME: "dw-1"
+      DW_LOG_PATH: "/app/data/dw-1.log"
+    ports:
+      - "7001:7001"
+    logging:
+      driver: awslogs
+      options:
+        <<: *aws-logs
+        awslogs-stream: dw-1
+
+  dw-2:
+    <<: *warehouse
+    environment:
+      <<: *warehouse-environment
+      DW_NODE_NAME: "dw-2"
+      DW_LOG_PATH: "/app/data/dw-2.log"
+    ports:
+      - "7002:7001"
+    logging:
+      driver: awslogs
+      options:
+        <<: *aws-logs
+        awslogs-stream: dw-2
+
+  dw-3:
+    <<: *warehouse
+    environment:
+      <<: *warehouse-environment
+      DW_NODE_NAME: "dw-3"
+      DW_LOG_PATH: "/app/data/dw-3.log"
+    ports:
+      - "7003:7001"
+    logging:
+      driver: awslogs
+      options:
+        <<: *aws-logs
+        awslogs-stream: dw-3
+
+volumes:
+  warehouse-logs:

@@ -1,0 +1,104 @@
+# Part 4, CI/CD (ADR 0011).
+#
+# CI, on every push and pull request: build the solution and run every test, the
+# PostgreSQL integration tests included (against a postgres:16 service container, the
+# engine of the RDS store).
+# CD, only on a push to a deploy branch and only if CI passed: build the images, push
+# them to ECR, deploy them to the EC2 instances (SSM Run Command) and smoke test the
+# public URL. AWS access is an OIDC role (deploy/aws-target.env): no secret is stored.
+name: ci-cd
+
+on:
+  push:
+    branches: [master, lab4]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      LABPAD_TEST_POSTGRES: "Host=localhost;Port=5432;Username=postgres;Password=ci;Database=postgres"
+      DOTNET_NOLOGO: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Restore
+        run: dotnet restore LabPAD.sln
+
+      - name: Build
+        run: dotnet build LabPAD.sln --no-restore -c Release
+
+      - name: Test
+        run: >-
+          dotnet test LabPAD.sln --no-build -c Release
+          --logger "trx;LogFileName=results.trx"
+          --logger "console;verbosity=normal"
+          --results-directory test-results
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results
+
+  deploy:
+    name: Deploy to AWS
+    needs: build-test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # One deployment at a time: a second push waits instead of interleaving.
+    concurrency:
+      group: deploy-aws
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the deploy target
+        id: target
+        run: |
+          . deploy/aws-target.env
+          echo "region=$AWS_REGION" >> "$GITHUB_OUTPUT"
+          echo "role=$AWS_ROLE_ARN" >> "$GITHUB_OUTPUT"
+          echo "version=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+          if [ -z "$AWS_ROLE_ARN" ]; then
+            echo "::notice::deploy/aws-target.env has no role yet (no AWS environment): deployment skipped"
+          fi
+
+      - name: AWS credentials (OIDC)
+        if: steps.target.outputs.role != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.target.outputs.role }}
+          aws-region: ${{ steps.target.outputs.region }}
+
+      - name: Build and push the images to ECR
+        if: steps.target.outputs.role != ''
+        run: bash tools/cloud/build-images.sh "${{ steps.target.outputs.version }}"
+
+      - name: Deploy to EC2 and smoke test
+        if: steps.target.outputs.role != ''
+        run: bash tools/cloud/deploy.sh "${{ steps.target.outputs.version }}"
