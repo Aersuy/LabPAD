@@ -69,3 +69,11 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+# Part 4: read by bash or by Linux tools on the instances, so LF on every checkout.
+*.tftpl text eol=lf
+*.tf text eol=lf
+*.env text eol=lf
+*.conf text eol=lf
+*.yml text eol=lf
+deploy/** text eol=lf
