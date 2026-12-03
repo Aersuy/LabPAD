@@ -257,6 +257,42 @@ namespace UnitTests.Http
             Assert.Throws<InvalidDataException>(
                 () => WarehouseSettings.FromEnvironment(Reader(("DW_BIND_IP", "not-an-ip"))));
         }
+
+        // Part 3 behaviour is the default: the local stack keeps its SQLite file.
+        [Fact]
+        public void TheStoreIsSqliteUnlessToldOtherwise()
+        {
+            Assert.Equal(StoreProvider.Sqlite, WarehouseSettings.FromEnvironment(Reader()).DbProvider);
+        }
+
+        [Theory]
+        [InlineData("postgres")]
+        [InlineData("PostgreSQL")]
+        public void ThePostgresStoreIsSelectedWithItsConnection(string provider)
+        {
+            WarehouseSettings settings = WarehouseSettings.FromEnvironment(Reader(
+                ("DW_DB_PROVIDER", provider),
+                ("DW_DB_CONNECTION", "Host=db;Database=labpad;Username=labpad;Password=x")));
+
+            Assert.Equal(StoreProvider.Postgres, settings.DbProvider);
+            Assert.Contains("Host=db", settings.DbConnection);
+        }
+
+        // Without a connection string a postgres node could only fail later, on the
+        // first request; it must refuse to start instead.
+        [Fact]
+        public void ThePostgresStoreWithoutAConnectionIsRejected()
+        {
+            Assert.Throws<InvalidDataException>(
+                () => WarehouseSettings.FromEnvironment(Reader(("DW_DB_PROVIDER", "postgres"))));
+        }
+
+        [Fact]
+        public void AnUnknownStoreIsRejected()
+        {
+            Assert.Throws<InvalidDataException>(
+                () => WarehouseSettings.FromEnvironment(Reader(("DW_DB_PROVIDER", "mysql"))));
+        }
     }
 
     public class FaultSettingsTests

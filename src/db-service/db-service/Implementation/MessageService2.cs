@@ -231,11 +231,16 @@ namespace db_service.Implementation
         // column here. A fresh database already has it and SQLite reports a duplicate.
         private const string AddLeaseColumnSql = "ALTER TABLE \"Deliveries\" ADD COLUMN \"LeaseId\" TEXT NULL";
 
+        // PostgreSQL (part 4) knows IF NOT EXISTS, and a Guid is a uuid there, not TEXT.
+        private const string AddLeaseColumnPostgresSql =
+            "ALTER TABLE \"Deliveries\" ADD COLUMN IF NOT EXISTS \"LeaseId\" uuid NULL";
+
         private static async Task AddLeaseColumnIfMissingAsync(BrokerDbContext db)
         {
+            bool postgres = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
             try
             {
-                await db.Database.ExecuteSqlRawAsync(AddLeaseColumnSql);
+                await db.Database.ExecuteSqlRawAsync(postgres ? AddLeaseColumnPostgresSql : AddLeaseColumnSql);
             }
             catch (DbException ex) when (ex.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase))
             {
