@@ -29,6 +29,7 @@
 		<ProjectReference Include="..\..\src\integration-service\DataWarehouse\DataWarehouse.csproj" />
 		<ProjectReference Include="..\..\src\integration-service\ReverseProxy\ReverseProxy.csproj" />
 		<ProjectReference Include="..\..\src\consumers\receiversHttp\receiversHttp.csproj" />
+		<ProjectReference Include="..\..\src\integration-service\WarehouseMcp\WarehouseMcp.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
