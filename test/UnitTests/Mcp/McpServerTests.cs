@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text.Json.Nodes;
 
 namespace UnitTests.Mcp
@@ -113,6 +113,23 @@ namespace UnitTests.Mcp
             Assert.False(failed, set);
             Assert.True(JsonNode.Parse(nodes)![0]!["faultActive"]!.GetValue<bool>());
             Assert.False(JsonNode.Parse(cleared)![0]!["faultActive"]!.GetValue<bool>());
+        }
+
+        // A node failing every request also fails /health: the fault is still reported,
+        // read from the control plane, and the node is "faulted", not down without a fault.
+        [Fact]
+        public async Task ANodeFailingEveryRequestIsReportedAsFaulted()
+        {
+            await using McpServerFixture mcp = await McpServerFixture.StartAsync();
+            await mcp.CallToolAsync("set_node_fault", new { node = "dw-1", failurePercent = 100 });
+
+            (bool failed, string text) = await mcp.CallToolAsync("list_nodes");
+
+            Assert.False(failed, text);
+            JsonNode node = JsonNode.Parse(text)![0]!;
+            Assert.Equal("faulted", node["status"]!.GetValue<string>());
+            Assert.True(node["faultActive"]!.GetValue<bool>());
+            Assert.Equal(100, node["failurePercent"]!.GetValue<double>());
         }
 
         [Fact]

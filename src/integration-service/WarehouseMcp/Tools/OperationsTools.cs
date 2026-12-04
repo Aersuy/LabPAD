@@ -1,4 +1,4 @@
-using http_contracts.Contracts;
+﻿using http_contracts.Contracts;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using shared.Logging;
@@ -8,7 +8,10 @@ using WarehouseMcp.Gateway;
 
 namespace WarehouseMcp.Tools
 {
-    public sealed record NodeState(string Node, string Status, bool FaultActive, string? Error);
+    // Status: ok, faulted (it answers, but its own injected fault failed the health check)
+    // or unreachable (not even the control plane answers).
+    public sealed record NodeState(
+        string Node, string Status, bool FaultActive, int LatencyMs, double FailurePercent, string? Error);
 
     // Tools that change the running system, for resilience experiments: make a node slow
     // or failing and watch how the proxy (retry, breaker, cache) absorbs it. Registered
@@ -26,24 +29,46 @@ namespace WarehouseMcp.Tools
         }
 
         [McpServerTool(Name = "list_nodes", ReadOnly = true, Idempotent = true)]
-        [Description("Each warehouse node asked directly (not through the proxy): is it up, and is fault injection active on it.")]
+        [Description("Each warehouse node asked directly (not through the proxy): is it up, and which fault " +
+                     "injection (latency, failure percentage) is active on it.")]
         public async Task<IReadOnlyList<NodeState>> ListNodesAsync(CancellationToken ct = default)
         {
             var states = new List<NodeState>();
             foreach (NodeEndpoint node in _gateway.Nodes)
             {
-                try
-                {
-                    HealthResource health = await _gateway.GetNodeHealthAsync(node, ct);
-                    states.Add(new NodeState(node.Name, health.Status, health.FaultActive, null));
-                }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or http_contracts.Client.WarehouseRequestException)
-                {
-                    states.Add(new NodeState(node.Name, "unreachable", false, ex.Message));
-                }
+                states.Add(await DescribeAsync(node, ct));
             }
             return states;
         }
+
+        // The fault comes from the control plane first: a node failing 100% of its requests
+        // also fails /health, and must show up as "faulted", not as down without a fault.
+        private async Task<NodeState> DescribeAsync(NodeEndpoint node, CancellationToken ct)
+        {
+            FaultStateResource fault;
+            try
+            {
+                fault = await _gateway.GetNodeFaultAsync(node, ct);
+            }
+            catch (Exception ex) when (IsUnreachable(ex))
+            {
+                return new NodeState(node.Name, "unreachable", false, 0, 0, ex.Message);
+            }
+            bool active = fault.LatencyMs > 0 || fault.FailurePercent > 0;
+            try
+            {
+                HealthResource health = await _gateway.GetNodeHealthAsync(node, ct);
+                return new NodeState(node.Name, health.Status, active, fault.LatencyMs, fault.FailurePercent, null);
+            }
+            catch (Exception ex) when (IsUnreachable(ex))
+            {
+                return new NodeState(node.Name, active ? "faulted" : "unreachable", active,
+                    fault.LatencyMs, fault.FailurePercent, ex.Message);
+            }
+        }
+
+        private static bool IsUnreachable(Exception ex) =>
+            ex is HttpRequestException or TaskCanceledException or http_contracts.Client.WarehouseRequestException;
 
         [McpServerTool(Name = "set_node_fault", Destructive = true, Idempotent = true)]
         [Description("Fault injection on one warehouse node: add latency to every request and/or fail a percentage " +

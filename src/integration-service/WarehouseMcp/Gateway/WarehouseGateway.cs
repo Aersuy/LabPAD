@@ -1,4 +1,4 @@
-using http_contracts.Client;
+﻿using http_contracts.Client;
 using http_contracts.Contracts;
 using System.Net.Http.Json;
 using WarehouseMcp.Configuration;
@@ -21,6 +21,7 @@ namespace WarehouseMcp.Gateway
 
         IReadOnlyList<NodeEndpoint> Nodes { get; }
         Task<HealthResource> GetNodeHealthAsync(NodeEndpoint node, CancellationToken ct);
+        Task<FaultStateResource> GetNodeFaultAsync(NodeEndpoint node, CancellationToken ct);
         Task<FaultStateResource> SetNodeFaultAsync(NodeEndpoint node, FaultRequest fault, CancellationToken ct);
     }
 
@@ -75,6 +76,11 @@ namespace WarehouseMcp.Gateway
 
         public Task<HealthResource> GetNodeHealthAsync(NodeEndpoint node, CancellationToken ct) =>
             GetAsync<HealthResource>(_nodes, new Uri(node.BaseUri, "/health").ToString(), ct);
+
+        // The control plane, which fault injection never touches: the only reliable way to
+        // read a node's fault while that fault is failing its other endpoints, /health included.
+        public Task<FaultStateResource> GetNodeFaultAsync(NodeEndpoint node, CancellationToken ct) =>
+            GetAsync<FaultStateResource>(_nodes, new Uri(node.BaseUri, "/admin/fault").ToString(), ct);
 
         public async Task<FaultStateResource> SetNodeFaultAsync(NodeEndpoint node, FaultRequest fault, CancellationToken ct)
         {
