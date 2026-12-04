@@ -12,7 +12,7 @@ namespace DataWarehouse.Infrastructure
     // request to any of them. Two engines can hold it:
     //  - SQLite on a shared volume (part 3): WAL plus a busy timeout is what makes
     //    concurrent readers and writers on the same file safe, but only on one host.
-    //  - PostgreSQL (part 4, Amazon RDS): a server, so the nodes can run on any host.
+    //  - PostgreSQL (part 4, Google Cloud SQL): a server, so the nodes can run on any host.
     // The services above the context are the same for both: every write is a single
     // conditional UPDATE or INSERT, which both engines apply atomically per row.
     public static class WarehouseStore

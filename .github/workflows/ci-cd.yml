@@ -4,8 +4,9 @@
 # PostgreSQL integration tests included (against a postgres:16 service container, the
 # engine of the RDS store).
 # CD, only on a push to a deploy branch and only if CI passed: build the images, push
-# them to ECR, deploy them to the EC2 instances (SSM Run Command) and smoke test the
-# public URL. AWS access is an OIDC role (deploy/aws-target.env): no secret is stored.
+# them to Artifact Registry, deploy them to the Compute Engine VMs (SSH through IAP)
+# and smoke test the public URL. Google Cloud access is Workload Identity Federation
+# (deploy/gcp-target.env): GitHub's OIDC token, no key and no repository secret.
 name: ci-cd
 
 on:
@@ -63,13 +64,13 @@ jobs:
           path: test-results
 
   deploy:
-    name: Deploy to AWS
+    name: Deploy to Google Cloud
     needs: build-test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # One deployment at a time: a second push waits instead of interleaving.
     concurrency:
-      group: deploy-aws
+      group: deploy-gcp
       cancel-in-progress: false
     permissions:
       contents: read
@@ -80,25 +81,30 @@ jobs:
       - name: Read the deploy target
         id: target
         run: |
-          . deploy/aws-target.env
-          echo "region=$AWS_REGION" >> "$GITHUB_OUTPUT"
-          echo "role=$AWS_ROLE_ARN" >> "$GITHUB_OUTPUT"
+          . deploy/gcp-target.env
+          echo "project=$PROJECT_ID" >> "$GITHUB_OUTPUT"
+          echo "provider=$WIF_PROVIDER" >> "$GITHUB_OUTPUT"
+          echo "account=$DEPLOY_SERVICE_ACCOUNT" >> "$GITHUB_OUTPUT"
           echo "version=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
-          if [ -z "$AWS_ROLE_ARN" ]; then
-            echo "::notice::deploy/aws-target.env has no role yet (no AWS environment): deployment skipped"
+          if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ]; then
+            echo "::notice::deploy/gcp-target.env names no environment yet: deployment skipped"
           fi
 
-      - name: AWS credentials (OIDC)
-        if: steps.target.outputs.role != ''
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Google Cloud credentials (Workload Identity Federation)
+        if: steps.target.outputs.provider != ''
+        uses: google-github-actions/auth@v2
         with:
-          role-to-assume: ${{ steps.target.outputs.role }}
-          aws-region: ${{ steps.target.outputs.region }}
+          workload_identity_provider: ${{ steps.target.outputs.provider }}
+          service_account: ${{ steps.target.outputs.account }}
 
-      - name: Build and push the images to ECR
-        if: steps.target.outputs.role != ''
+      - name: Set up gcloud
+        if: steps.target.outputs.provider != ''
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push the images to Artifact Registry
+        if: steps.target.outputs.provider != ''
         run: bash tools/cloud/build-images.sh "${{ steps.target.outputs.version }}"
 
-      - name: Deploy to EC2 and smoke test
-        if: steps.target.outputs.role != ''
+      - name: Deploy to the VMs and smoke test
+        if: steps.target.outputs.provider != ''
         run: bash tools/cloud/deploy.sh "${{ steps.target.outputs.version }}"

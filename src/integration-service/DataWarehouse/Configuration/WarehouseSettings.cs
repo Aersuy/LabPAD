@@ -15,7 +15,7 @@ namespace DataWarehouse.Configuration
 
         // Which engine holds the shared store. SQLite on a shared volume is the local
         // stack of part 3 (one host only, ADR 0001); PostgreSQL is the managed store of
-        // part 4 (Amazon RDS, ADR 0009), reachable by nodes on different hosts.
+        // part 4 (Cloud SQL, ADR 0009), reachable by nodes on different hosts.
         public required StoreProvider DbProvider { get; init; }
 
         // Connection string of the PostgreSQL store, empty for SQLite (which uses DbPath).

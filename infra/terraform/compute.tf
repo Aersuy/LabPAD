@@ -1,82 +1,90 @@
-# Two EC2 instances (IaaS, the base task): the edge (nginx, proxy, MCP server) and the
-# warehouse (three nodes). Configured at boot by cloud-init (user-data.sh.tftpl): Docker,
-# the compose plugin, swap, and the instance settings the deploy script reads. The
-# application itself arrives later, from CD, through SSM Run Command.
-
-data "aws_ssm_parameter" "al2023" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
-}
+# Two Compute Engine VMs (IaaS, the base task): the edge (nginx, proxy, MCP server)
+# and the warehouse (three nodes). Configured at boot by the startup script
+# (startup.sh.tftpl): Docker, the compose plugin, swap, and the instance settings the
+# deploy script reads. The application itself arrives later, from CD, over IAP SSH.
 
 locals {
-  registry = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com"
-  common_settings = {
-    project      = var.project
-    region       = var.region
-    registry     = local.registry
-    log_group    = aws_cloudwatch_log_group.app.name
-    param_prefix = "/${var.project}"
+  registry = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
+  vm_settings = {
+    project_id = var.project_id
+    region     = var.region
+    registry   = local.registry
+    name       = var.name
   }
 }
 
-resource "aws_instance" "warehouse" {
-  ami                    = data.aws_ssm_parameter.al2023.value
-  instance_type          = var.instance_type
-  subnet_id              = aws_subnet.public[0].id
-  vpc_security_group_ids = [aws_security_group.warehouse.id]
-  iam_instance_profile   = aws_iam_instance_profile.instance.name
+resource "google_compute_instance" "warehouse" {
+  name         = "${var.name}-warehouse"
+  machine_type = var.machine_type
+  zone         = var.zone
+  tags         = [var.name, "warehouse"]
 
-  user_data = templatefile("${path.module}/user-data.sh.tftpl", merge(local.common_settings, {
-    role           = "warehouse"
-    warehouse_host = ""
-    redis_endpoint = ""
-  }))
-  user_data_replace_on_change = true
-
-  # IMDSv2 only; hop limit 2 so the containers (one bridge hop away) get the role.
-  metadata_options {
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 2
+  boot_disk {
+    initialize_params {
+      image = "debian-cloud/debian-12"
+      size  = 20
+      type  = "pd-standard"
+    }
   }
 
-  root_block_device {
-    volume_size = 20
-    volume_type = "gp3"
+  network_interface {
+    subnetwork = google_compute_subnetwork.main.id
+    # An external address only to reach the internet (images, packages); the
+    # firewall admits nothing from outside except SSH from IAP.
+    access_config {}
   }
 
-  tags = { Name = "${var.project}-warehouse", Role = "warehouse" }
+  service_account {
+    email  = google_service_account.vm.email
+    scopes = ["cloud-platform"]
+  }
+
+  metadata = {
+    enable-oslogin = "TRUE"
+    startup-script = templatefile("${path.module}/startup.sh.tftpl", merge(local.vm_settings, {
+      role           = "warehouse"
+      warehouse_host = ""
+      redis_endpoint = ""
+    }))
+  }
+
+  allow_stopping_for_update = true
+  depends_on                = [google_project_iam_member.vm]
 }
 
-resource "aws_instance" "edge" {
-  ami                    = data.aws_ssm_parameter.al2023.value
-  instance_type          = var.instance_type
-  subnet_id              = aws_subnet.public[0].id
-  vpc_security_group_ids = [aws_security_group.edge.id]
-  iam_instance_profile   = aws_iam_instance_profile.instance.name
+resource "google_compute_instance" "edge" {
+  name         = "${var.name}-edge"
+  machine_type = var.machine_type
+  zone         = var.zone
+  tags         = [var.name, "edge"]
 
-  user_data = templatefile("${path.module}/user-data.sh.tftpl", merge(local.common_settings, {
-    role           = "edge"
-    warehouse_host = aws_instance.warehouse.private_ip
-    redis_endpoint = "${aws_elasticache_cluster.main.cache_nodes[0].address}:6379"
-  }))
-  user_data_replace_on_change = true
-
-  metadata_options {
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 2
+  boot_disk {
+    initialize_params {
+      image = "debian-cloud/debian-12"
+      size  = 20
+      type  = "pd-standard"
+    }
   }
 
-  root_block_device {
-    volume_size = 20
-    volume_type = "gp3"
+  network_interface {
+    subnetwork = google_compute_subnetwork.main.id
+    access_config {}
   }
 
-  tags = { Name = "${var.project}-edge", Role = "edge" }
-}
+  service_account {
+    email  = google_service_account.vm.email
+    scopes = ["cloud-platform"]
+  }
 
-# A fixed public address for the edge, so the API Gateway integration survives a
-# stop/start of the instance.
-resource "aws_eip" "edge" {
-  instance = aws_instance.edge.id
-  domain   = "vpc"
-  tags     = { Name = "${var.project}-edge" }
+  metadata = {
+    enable-oslogin = "TRUE"
+    startup-script = templatefile("${path.module}/startup.sh.tftpl", merge(local.vm_settings, {
+      role           = "edge"
+      warehouse_host = google_compute_instance.warehouse.network_interface[0].network_ip
+      redis_endpoint = "${google_redis_instance.main.host}:${google_redis_instance.main.port}"
+    }))
+  }
+
+  allow_stopping_for_update = true
+  depends_on                = [google_project_iam_member.vm]
 }

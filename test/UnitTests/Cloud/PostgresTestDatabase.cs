@@ -3,7 +3,7 @@ using Npgsql;
 namespace UnitTests.Cloud
 {
     // Runs only where a PostgreSQL server is given in LABPAD_TEST_POSTGRES (the CI job
-    // starts one as a service container, the same engine as the RDS store). Locally,
+    // starts one as a service container, the same engine as the Cloud SQL store). Locally,
     // without it, these tests are reported as skipped instead of failing.
     public sealed class PostgresFactAttribute : FactAttribute
     {

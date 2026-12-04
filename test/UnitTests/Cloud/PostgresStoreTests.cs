@@ -5,7 +5,7 @@ using UnitTests.Http;
 namespace UnitTests.Cloud
 {
     // Integration tests of part 4: the real warehouse node on the PostgreSQL store that
-    // replaces the shared SQLite file in the cloud (Amazon RDS, ADR 0009). They repeat
+    // replaces the shared SQLite file in the cloud (Cloud SQL, ADR 0009). They repeat
     // the guarantees the SQLite tests check, on the engine the cloud actually runs.
     public class PostgresStoreTests
     {

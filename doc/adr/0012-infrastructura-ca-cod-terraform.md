@@ -1,38 +1,40 @@
 # ADR 0012 - Infrastructura ca cod cu Terraform
 
-Stare: Acceptat (2026-12-03).
+Stare: Acceptat (2026-12-04).
 
 ## Context
 
-Tot mediul AWS (retea, instante, baza, cache, registru, API Gateway, IAM, parametri) trebuie sa se
-poata crea repetabil, fara click-uri in consola (sarcina "automatizarea provizionarii"), iar
-instantele trebuie configurate automat.
+Tot mediul Google Cloud (API-uri, retea, firewall, VM-uri, baza, cache, registru, poarta HTTPS, IAM,
+secrete) trebuie sa se poata crea repetabil, fara click-uri in consola (sarcina "automatizarea
+provizionarii"), iar VM-urile trebuie configurate automat.
 
 ## Optiuni considerate
 
 | Optiune | Pentru | Contra |
 | --- | --- | --- |
-| **A. Terraform** | declarativ, `plan` arata diferenta inainte de aplicare; standard in industrie; acelasi limbaj pentru orice provider | starea trebuie pastrata |
-| B. AWS CloudFormation | starea o tine AWS | YAML verbos, doar AWS |
-| C. AWS CDK | cod C# | sintetizeaza CloudFormation, inca un strat |
-| D. Scripturi AWS CLI | nimic nou de invatat | nu sunt idempotente: a doua rulare creeaza duplicate |
+| **A. Terraform** | declarativ, `plan` arata diferenta inainte de aplicare; standard in industrie; acelasi limbaj pentru orice provider (codul a fost scris intai pentru AWS si portat) | starea trebuie pastrata |
+| B. Infrastructure Manager / Deployment Manager | starea o tine Google | Deployment Manager e retras; Infrastructure Manager ruleaza tot Terraform |
+| C. Pulumi | cod C# | inca un runtime si un cont |
+| D. Scripturi gcloud | nimic nou de invatat | nu sunt idempotente: a doua rulare esueaza sau creeaza duplicate |
 
 ## Decizie
 
-Terraform (`infra/terraform/`), un fisier per domeniu: `network.tf`, `security.tf`, `data.tf` (RDS,
-ElastiCache, log group), `ecr.tf` (ECR, bucket-ul de release-uri), `iam.tf`, `compute.tf` (EC2,
-EIP), `api.tf` (API Gateway), `ssm.tf` (configurare si secrete), `outputs.tf`.
+Terraform (`infra/terraform/`), un fisier per domeniu: `versions.tf` (provider, API-uri),
+`network.tf` (VPC, private service access, firewall), `data.tf` (Cloud SQL, Memorystore),
+`registry.tf` (Artifact Registry, Secret Manager), `iam.tf` (service accounts, WIF), `compute.tf`
+(VM-uri), `gateway.tf` (Cloud Run), `outputs.tf`.
 
-Configurarea instantelor: **cloud-init** (`user-data.sh.tftpl`) instaleaza Docker, pluginul compose,
-un swap de 1 GB si scrie `/opt/labpad/instance.env` (rol, regiune, registru, endpoint-uri). Aplicatia
-nu e in user data: o livreaza CD-ul, deci o modificare de cod nu recreeaza instante.
+Configurarea VM-urilor: **startup script** (`startup.sh.tftpl`), idempotent, ruleaza la fiecare
+pornire: Docker si pluginul compose, autentificarea la registru, un swap de 1 GB si
+`/opt/labpad/instance.env` (rol, proiect, registru, endpoint-uri). Aplicatia nu e in metadata: o
+livreaza CD-ul, deci o modificare de cod nu recreeaza VM-uri.
 
 Starea e locala (`terraform.tfstate`, ignorata de git): un singur mediu, un singur operator. Pentru
-mai multi operatori s-ar folosi un backend S3 cu blocare.
+mai multi operatori s-ar folosi un backend GCS.
 
 ## Consecinte
 
-- Mediu nou de la zero (disaster recovery): `bash tools/cloud/infra-up.sh` si un deploy. Distrugere
-  completa (sa nu mai coste nimic): `bash tools/cloud/infra-down.sh`.
+- Mediu nou de la zero (disaster recovery): `bash tools/cloud/infra-up.sh <proiect>` si un deploy.
+  Distrugere completa: `bash tools/cloud/infra-down.sh`.
 - Secretele (parola bazei, tokenul MCP) sunt generate de Terraform (`random_password`) si sunt in
   stare: fisierul de stare e la fel de sensibil ca ele.

@@ -1,68 +1,65 @@
 # The managed services that replace the containers of part 3 (ADR 0009, 0010):
-#   SQLite file on a shared volume -> Amazon RDS for PostgreSQL
-#   redis:7-alpine container       -> Amazon ElastiCache for Redis
+#   SQLite file on a shared volume -> Cloud SQL for PostgreSQL
+#   redis:7-alpine container       -> Memorystore for Redis
 
 resource "random_password" "db" {
   length  = 32
   special = false # it goes into a connection string, where ; = and quotes have a meaning
 }
 
-resource "aws_db_subnet_group" "main" {
-  name       = "${var.project}-db"
-  subnet_ids = aws_subnet.public[*].id
-}
+resource "google_sql_database_instance" "main" {
+  name             = "${var.name}-db"
+  database_version = "POSTGRES_16"
+  region           = var.region
 
-resource "aws_db_instance" "main" {
-  identifier     = "${var.project}-db"
-  engine         = "postgres"
-  engine_version = "16"
-  instance_class = var.db_instance_class
+  settings {
+    # PostgreSQL 16 defaults to Enterprise Plus, which has no shared-core tier.
+    edition           = "ENTERPRISE"
+    tier              = var.db_tier
+    availability_type = "ZONAL"
+    disk_type         = "PD_HDD"
+    disk_size         = 10
+    disk_autoresize   = false
 
-  allocated_storage = 20
-  storage_type      = "gp2"
-  storage_encrypted = true
+    ip_configuration {
+      ipv4_enabled    = false # no public address at all
+      private_network = google_compute_network.main.id
+      ssl_mode        = "ENCRYPTED_ONLY"
+    }
 
-  db_name  = "labpad"
-  username = "labpad"
-  password = random_password.db.result
+    backup_configuration {
+      enabled = false # a lab environment; the data is recreated by using the system
+    }
 
-  db_subnet_group_name   = aws_db_subnet_group.main.name
-  vpc_security_group_ids = [aws_security_group.database.id]
-  publicly_accessible    = false
-  multi_az               = false
+    user_labels = { project = var.name }
+  }
 
-  backup_retention_period    = 1
-  auto_minor_version_upgrade = true
-  apply_immediately          = true
-
-  # A lab environment: destroy must not leave a paid snapshot behind.
-  skip_final_snapshot = true
+  # A lab environment: terraform destroy must be able to remove it.
   deletion_protection = false
+  depends_on          = [google_service_networking_connection.private_services]
 }
 
-resource "aws_elasticache_subnet_group" "main" {
-  name       = "${var.project}-cache"
-  subnet_ids = aws_subnet.public[*].id
+resource "google_sql_database" "labpad" {
+  name     = "labpad"
+  instance = google_sql_database_instance.main.name
 }
 
-# One node, as in part 3 (a cache, nothing persisted). The default parameter group
-# already evicts with volatile-lru, the policy ADR 0008 relies on: the invalidation
+resource "google_sql_user" "labpad" {
+  name     = "labpad"
+  instance = google_sql_database_instance.main.name
+  password = random_password.db.result
+}
+
+# One node, as in part 3 (a cache, nothing persisted). Memorystore's default
+# maxmemory-policy is volatile-lru, the policy ADR 0008 relies on: the invalidation
 # generation, the only key without an expiry, is never the one evicted.
-resource "aws_elasticache_cluster" "main" {
-  cluster_id           = "${var.project}-cache"
-  engine               = "redis"
-  engine_version       = "7.1"
-  node_type            = var.cache_node_type
-  num_cache_nodes      = 1
-  port                 = 6379
-  parameter_group_name = "default.redis7"
-  subnet_group_name    = aws_elasticache_subnet_group.main.name
-  security_group_ids   = [aws_security_group.cache.id]
-  apply_immediately    = true
-}
-
-# Logs of every container (awslogs driver), read by the MCP server's get_recent_logs.
-resource "aws_cloudwatch_log_group" "app" {
-  name              = "/${var.project}/app"
-  retention_in_days = 7
+resource "google_redis_instance" "main" {
+  name               = "${var.name}-cache"
+  tier               = "BASIC"
+  memory_size_gb     = 1
+  region             = var.region
+  redis_version      = "REDIS_7_2"
+  authorized_network = google_compute_network.main.id
+  connect_mode       = "PRIVATE_SERVICE_ACCESS"
+  depends_on         = [google_service_networking_connection.private_services]
 }

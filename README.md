@@ -122,19 +122,20 @@ See doc/httpApiV3.md for the HTTP methods, the format choice, the proxy policies
 (cache TTL, invalidation and its Redis store, round robin, timeout, backoff with jitter,
 circuit breaker, concurrency limiting) and how to reproduce the measurements.
 
-## Part 4 (cloud: AWS, CI/CD, Terraform, MCP server for Claude)
+## Part 4 (cloud: Google Cloud, CI/CD, Terraform, MCP server for Claude)
 
-The part 3 system deployed on AWS: two EC2 instances running the containers (images in ECR),
-the store on Amazon RDS for PostgreSQL, the proxy cache on ElastiCache, HTTPS through API Gateway,
-logs in CloudWatch. Terraform creates all of it; GitHub Actions tests every push and deploys the
-deploy branches when the tests pass. An MCP server lets Claude (custom connector) check the health
+The part 3 system deployed on Google Cloud: two Compute Engine VMs running the containers (images in
+Artifact Registry), the store on Cloud SQL for PostgreSQL, the proxy cache on Memorystore for Redis,
+HTTPS through a Cloud Run gateway, logs in Cloud Logging, secrets in Secret Manager. Terraform creates
+all of it; GitHub Actions tests every push and deploys the deploy branches when the tests pass
+(Workload Identity Federation, no keys). An MCP server lets Claude (custom connector) check the health
 of the system, find undelivered messages, read the logs and run fault-injection experiments.
 
-  bash tools/cloud/infra-up.sh        # create the AWS environment (terraform)
-  bash tools/cloud/build-images.sh    # build and push the images to ECR
-  bash tools/cloud/deploy.sh          # deploy to the instances, smoke test
-  bash tools/cloud/mcp-url.sh         # URL of the Claude custom connector (secret)
-  bash tools/cloud/infra-down.sh      # remove everything
+  bash tools/cloud/infra-up.sh <project-id>   # create the Google Cloud environment (terraform)
+  bash tools/cloud/build-images.sh            # build and push the images to Artifact Registry
+  bash tools/cloud/deploy.sh                  # deploy to the VMs over IAP SSH, smoke test
+  bash tools/cloud/mcp-url.sh                 # URL of the Claude custom connector (secret)
+  bash tools/cloud/infra-down.sh              # remove everything
 
 The same topology locally (PostgreSQL instead of SQLite, nginx on :8080, MCP at /mcp/local-token-0123456789):
 

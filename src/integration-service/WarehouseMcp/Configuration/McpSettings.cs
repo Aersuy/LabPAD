@@ -33,8 +33,11 @@ namespace WarehouseMcp.Configuration
         // Claude can still observe everything and publish messages.
         public required bool OperationsEnabled { get; init; }
 
-        // CloudWatch Logs group the containers ship to (awslogs driver), empty locally.
-        public required string LogGroup { get; init; }
+        // Google Cloud project whose Cloud Logging receives the containers' output
+        // (gcplogs driver), empty locally: then get_recent_logs reports "not configured".
+        public required string LogProject { get; init; }
+
+        // Where the system runs (a GCP region), only reported by get_deployment_info.
         public required string Region { get; init; }
 
         // What is deployed, written by the deployment so Claude can tell which commit runs.
@@ -55,8 +58,8 @@ namespace WarehouseMcp.Configuration
                 AccessToken = environment.Text("MCP_ACCESS_TOKEN", string.Empty),
                 AllowAnonymous = ParseSwitch(environment.Text("MCP_ALLOW_ANONYMOUS", "false"), "MCP_ALLOW_ANONYMOUS"),
                 OperationsEnabled = ParseSwitch(environment.Text("MCP_OPERATIONS_ENABLED", "true"), "MCP_OPERATIONS_ENABLED"),
-                LogGroup = environment.Text("MCP_LOG_GROUP", string.Empty),
-                Region = environment.Text("AWS_REGION", string.Empty),
+                LogProject = environment.Text("MCP_LOG_PROJECT", string.Empty),
+                Region = environment.Text("LABPAD_REGION", string.Empty),
                 Version = environment.Text("LABPAD_VERSION", "local"),
                 Environment = environment.Text("LABPAD_ENVIRONMENT", "local"),
             };

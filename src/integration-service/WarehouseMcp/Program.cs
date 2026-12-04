@@ -4,7 +4,7 @@ using WarehouseMcp.Configuration;
 
 // MCP server of part 4. It lets Claude (a custom connector on claude.ai) observe and
 // operate the deployed system: health and metrics of the proxy and the nodes, the
-// messages and their deliveries, the CloudWatch logs, and fault injection for
+// messages and their deliveries, the Cloud Logging logs, and fault injection for
 // resilience experiments. Streamable HTTP transport, stateless, behind /mcp/<token>.
 McpSettings settings = McpSettings.FromEnvironment(EnvironmentReader.FromProcess());
 var logger = new FileLogger(settings.LogPath);

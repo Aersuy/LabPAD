@@ -1,39 +1,73 @@
-# One VPC with two public subnets in two availability zones (RDS and ElastiCache
-# subnet groups need two). No NAT gateway, which is the expensive part of a private
-# network: the instances have public addresses to pull images, and everything that
-# must not be public (database, cache, warehouse ports) is closed by security groups.
-resource "aws_vpc" "main" {
-  cidr_block           = var.vpc_cidr
-  enable_dns_support   = true
-  enable_dns_hostnames = true
-  tags                 = { Name = "${var.project}-vpc" }
+# One VPC with one subnet. The managed services (Cloud SQL, Memorystore) live in
+# Google's own network and are reached by private IP through private service access
+# (a peering), so neither has a public address.
+resource "google_compute_network" "main" {
+  name                    = "${var.name}-vpc"
+  auto_create_subnetworks = false
+  depends_on              = [google_project_service.apis]
 }
 
-resource "aws_internet_gateway" "main" {
-  vpc_id = aws_vpc.main.id
-  tags   = { Name = "${var.project}-igw" }
+resource "google_compute_subnetwork" "main" {
+  name                     = "${var.name}-subnet"
+  network                  = google_compute_network.main.id
+  ip_cidr_range            = var.subnet_cidr
+  region                   = var.region
+  private_ip_google_access = true
 }
 
-resource "aws_subnet" "public" {
-  count                   = 2
-  vpc_id                  = aws_vpc.main.id
-  cidr_block              = cidrsubnet(var.vpc_cidr, 8, count.index)
-  availability_zone       = data.aws_availability_zones.available.names[count.index]
-  map_public_ip_on_launch = true
-  tags                    = { Name = "${var.project}-public-${count.index}" }
+resource "google_compute_global_address" "private_services" {
+  name          = "${var.name}-private-services"
+  purpose       = "VPC_PEERING"
+  address_type  = "INTERNAL"
+  prefix_length = 20
+  network       = google_compute_network.main.id
 }
 
-resource "aws_route_table" "public" {
-  vpc_id = aws_vpc.main.id
-  route {
-    cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.main.id
+resource "google_service_networking_connection" "private_services" {
+  network                 = google_compute_network.main.id
+  service                 = "servicenetworking.googleapis.com"
+  reserved_peering_ranges = [google_compute_global_address.private_services.name]
+  # Destroying the peering before Cloud SQL is gone fails; abandoning it lets
+  # terraform destroy finish (the network deletion removes it anyway).
+  deletion_policy = "ABANDON"
+}
+
+# --- Firewall: who may talk to whom ------------------------------------------------
+# Nothing on the VMs is reachable from the internet. The public HTTPS entry is Cloud
+# Run, which reaches nginx through the VPC; SSH only through Identity-Aware Proxy.
+
+resource "google_compute_firewall" "iap_ssh" {
+  name          = "${var.name}-allow-iap-ssh"
+  network       = google_compute_network.main.id
+  description   = "SSH only through IAP (gcloud compute ssh --tunnel-through-iap): deployments and operators"
+  source_ranges = ["35.235.240.0/20"]
+  target_tags   = [var.name]
+  allow {
+    protocol = "tcp"
+    ports    = ["22"]
   }
-  tags = { Name = "${var.project}-public" }
 }
 
-resource "aws_route_table_association" "public" {
-  count          = 2
-  subnet_id      = aws_subnet.public[count.index].id
-  route_table_id = aws_route_table.public.id
+resource "google_compute_firewall" "gateway_to_edge" {
+  name          = "${var.name}-allow-gateway-to-edge"
+  network       = google_compute_network.main.id
+  description   = "nginx on the edge VM, from the Cloud Run gateway (Direct VPC egress uses subnet addresses)"
+  source_ranges = [var.subnet_cidr]
+  target_tags   = ["edge"]
+  allow {
+    protocol = "tcp"
+    ports    = ["80"]
+  }
+}
+
+resource "google_compute_firewall" "edge_to_warehouse" {
+  name        = "${var.name}-allow-edge-to-warehouse"
+  network     = google_compute_network.main.id
+  description = "Warehouse nodes dw-1..dw-3, from the proxy and the MCP server only"
+  source_tags = ["edge"]
+  target_tags = ["warehouse"]
+  allow {
+    protocol = "tcp"
+    ports    = ["7001-7003"]
+  }
 }

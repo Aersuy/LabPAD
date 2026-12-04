@@ -5,5 +5,6 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 . tools/cloud/lib.sh
 load_target
-require_aws
-echo "$(parameter public-url)/mcp/$(aws ssm get-parameter --name "/$PROJECT/mcp-token" --with-decryption --query Parameter.Value --output text)"
+require_gcloud
+TOKEN="$(gcloud secrets versions access latest --project "$PROJECT_ID" --secret "$NAME-mcp-token")"
+echo "${PUBLIC_URL}/mcp/${TOKEN}"

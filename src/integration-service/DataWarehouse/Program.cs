@@ -13,7 +13,7 @@ WarehouseStore.UseTimestampsWithoutOffset();
 WarehouseSettings settings = WarehouseSettings.FromEnvironment(EnvironmentReader.FromProcess());
 var logger = new FileLogger(settings.LogPath);
 
-// SQLite on a shared volume locally, PostgreSQL (Amazon RDS) in the cloud: DW_DB_PROVIDER.
+// SQLite on a shared volume locally, PostgreSQL (Cloud SQL) in the cloud: DW_DB_PROVIDER.
 IDbContextFactory<BrokerDbContext> contextFactory = WarehouseStore.CreateFactory(settings);
 var messageService = new MessageService2(contextFactory);
 await WarehouseStore.InitializeAsync(messageService, contextFactory);

@@ -1,148 +1,103 @@
-# Two identities, no long-lived keys anywhere:
-#  - the instances: an instance profile (SSM agent, pull from ECR, read the release
-#    bundle and their parameters, write and read their logs),
-#  - the GitHub Actions pipeline: a role assumed with GitHub's OIDC token, only from
-#    this repository and the deploy branches.
+# Two identities, no keys anywhere:
+#  - the VMs: a service account that can pull images, write and read logs and read
+#    the two secrets, nothing else;
+#  - the GitHub Actions pipeline: a service account impersonated through Workload
+#    Identity Federation, only from this repository and the deploy branches.
 
-data "aws_iam_policy_document" "ec2_assume" {
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "Service"
-      identifiers = ["ec2.amazonaws.com"]
-    }
+resource "google_service_account" "vm" {
+  account_id   = "${var.name}-vm"
+  display_name = "LabPAD VMs"
+  depends_on   = [google_project_service.apis]
+}
+
+resource "google_project_iam_member" "vm" {
+  for_each = toset([
+    "roles/logging.logWriter", # gcplogs driver
+    "roles/logging.viewer",    # the MCP server's get_recent_logs
+    "roles/monitoring.metricWriter",
+  ])
+  project = var.project_id
+  role    = each.key
+  member  = "serviceAccount:${google_service_account.vm.email}"
+}
+
+resource "google_artifact_registry_repository_iam_member" "vm_pull" {
+  repository = google_artifact_registry_repository.images.name
+  location   = var.region
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.vm.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "vm_secrets" {
+  for_each = {
+    db  = google_secret_manager_secret.db_connection.id
+    mcp = google_secret_manager_secret.mcp_token.id
   }
-}
-
-resource "aws_iam_role" "instance" {
-  name               = "${var.project}-instance"
-  assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
-}
-
-# Session Manager (shell without SSH) and Run Command (how deployments arrive).
-resource "aws_iam_role_policy_attachment" "instance_ssm" {
-  role       = aws_iam_role.instance.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-
-resource "aws_iam_role_policy_attachment" "instance_ecr" {
-  role       = aws_iam_role.instance.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
-}
-
-data "aws_iam_policy_document" "instance" {
-  statement {
-    sid       = "ReadOwnParameters"
-    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
-    resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project}/*"]
-  }
-  statement {
-    sid       = "ReadReleases"
-    actions   = ["s3:GetObject", "s3:ListBucket"]
-    resources = [aws_s3_bucket.releases.arn, "${aws_s3_bucket.releases.arn}/*"]
-  }
-  statement {
-    sid       = "ShipAndReadLogs"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams", "logs:FilterLogEvents", "logs:GetLogEvents"]
-    resources = [aws_cloudwatch_log_group.app.arn, "${aws_cloudwatch_log_group.app.arn}:*"]
-  }
-}
-
-resource "aws_iam_role_policy" "instance" {
-  name   = "${var.project}-instance"
-  role   = aws_iam_role.instance.id
-  policy = data.aws_iam_policy_document.instance.json
-}
-
-resource "aws_iam_instance_profile" "instance" {
-  name = "${var.project}-instance"
-  role = aws_iam_role.instance.name
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.vm.email}"
 }
 
 # --- GitHub Actions (CD) ----------------------------------------------------------
 
-resource "aws_iam_openid_connect_provider" "github" {
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
+resource "google_iam_workload_identity_pool" "github" {
+  workload_identity_pool_id = "${var.name}-github"
+  display_name              = "GitHub Actions"
+  depends_on                = [google_project_service.apis]
 }
 
-data "aws_iam_policy_document" "github_assume" {
-  statement {
-    actions = ["sts:AssumeRoleWithWebIdentity"]
-    principals {
-      type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "token.actions.githubusercontent.com:aud"
-      values   = ["sts.amazonaws.com"]
-    }
-    # Only pushes to the deploy branches of this repository: a fork or a pull request
-    # cannot obtain the role.
-    condition {
-      test     = "StringLike"
-      variable = "token.actions.githubusercontent.com:sub"
-      values   = [for branch in var.deploy_branches : "repo:${var.github_repository}:ref:refs/heads/${branch}"]
-    }
-  }
-}
+resource "google_iam_workload_identity_pool_provider" "github" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
+  workload_identity_pool_provider_id = "github-actions"
+  display_name                       = "GitHub Actions OIDC"
 
-resource "aws_iam_role" "github_deploy" {
-  name               = "${var.project}-github-deploy"
-  assume_role_policy = data.aws_iam_policy_document.github_assume.json
-}
+  attribute_mapping = {
+    "google.subject"       = "assertion.sub"
+    "attribute.repository" = "assertion.repository"
+    "attribute.ref"        = "assertion.ref"
+  }
+  # Only pushes to the deploy branches of this repository: a fork or a pull request
+  # cannot obtain a token.
+  attribute_condition = "assertion.repository == '${var.github_repository}' && assertion.ref in [${join(", ", [for b in var.deploy_branches : "'refs/heads/${b}'"])}]"
 
-data "aws_iam_policy_document" "github_deploy" {
-  statement {
-    sid       = "EcrLogin"
-    actions   = ["ecr:GetAuthorizationToken"]
-    resources = ["*"]
-  }
-  statement {
-    sid = "EcrPush"
-    actions = [
-      "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:CompleteLayerUpload",
-      "ecr:DescribeImages", "ecr:GetDownloadUrlForLayer", "ecr:InitiateLayerUpload",
-      "ecr:PutImage", "ecr:UploadLayerPart",
-    ]
-    resources = [for repo in aws_ecr_repository.service : repo.arn]
-  }
-  statement {
-    sid       = "UploadRelease"
-    actions   = ["s3:PutObject", "s3:ListBucket"]
-    resources = [aws_s3_bucket.releases.arn, "${aws_s3_bucket.releases.arn}/*"]
-  }
-  statement {
-    sid       = "FindTargets"
-    actions   = ["ec2:DescribeInstances", "ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
-    resources = ["*"]
-  }
-  statement {
-    sid       = "ReadDeployParameters"
-    actions   = ["ssm:GetParameter"]
-    resources = [aws_ssm_parameter.deploy_bucket.arn, aws_ssm_parameter.public_url.arn]
-  }
-  statement {
-    sid       = "RunDeployDocument"
-    actions   = ["ssm:SendCommand"]
-    resources = ["arn:aws:ssm:${var.region}::document/AWS-RunShellScript"]
-  }
-  # Run Command only on this project's instances.
-  statement {
-    sid       = "RunOnProjectInstances"
-    actions   = ["ssm:SendCommand"]
-    resources = ["arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:instance/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "ssm:resourceTag/Project"
-      values   = [var.project]
-    }
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
   }
 }
 
-resource "aws_iam_role_policy" "github_deploy" {
-  name   = "${var.project}-github-deploy"
-  role   = aws_iam_role.github_deploy.id
-  policy = data.aws_iam_policy_document.github_deploy.json
+resource "google_service_account" "deploy" {
+  account_id   = "${var.name}-deploy"
+  display_name = "LabPAD GitHub Actions deployer"
+}
+
+resource "google_service_account_iam_member" "deploy_from_github" {
+  service_account_id = google_service_account.deploy.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
+}
+
+resource "google_artifact_registry_repository_iam_member" "deploy_push" {
+  repository = google_artifact_registry_repository.images.name
+  location   = var.region
+  role       = "roles/artifactregistry.writer"
+  member     = "serviceAccount:${google_service_account.deploy.email}"
+}
+
+# Deploying = SSH through IAP with OS Login, as root (sudo) on the project's VMs.
+resource "google_project_iam_member" "deploy" {
+  for_each = toset([
+    "roles/compute.osAdminLogin",
+    "roles/iap.tunnelResourceAccessor",
+    "roles/compute.viewer",
+  ])
+  project = var.project_id
+  role    = each.key
+  member  = "serviceAccount:${google_service_account.deploy.email}"
+}
+
+# SSH to a VM that runs as a service account requires acting as that account.
+resource "google_service_account_iam_member" "deploy_acts_as_vm" {
+  service_account_id = google_service_account.vm.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.deploy.email}"
 }

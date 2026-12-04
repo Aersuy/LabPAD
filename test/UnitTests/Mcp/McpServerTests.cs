@@ -150,9 +150,9 @@ namespace UnitTests.Mcp
             Assert.Equal("test-sha", JsonNode.Parse(info)!["version"]!.GetValue<string>());
         }
 
-        // Locally there is no CloudWatch log group: the tool says so instead of failing.
+        // Locally there is no Cloud Logging project: the tool says so instead of failing.
         [Fact]
-        public async Task LogsWithoutALogGroupAreReportedAsNotConfigured()
+        public async Task LogsWithoutALogProjectAreReportedAsNotConfigured()
         {
             await using McpServerFixture mcp = await McpServerFixture.StartAsync();
 

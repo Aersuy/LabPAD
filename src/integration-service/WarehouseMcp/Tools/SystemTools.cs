@@ -31,8 +31,8 @@ namespace WarehouseMcp.Tools
         }
 
         [McpServerTool(Name = "get_system_health", ReadOnly = true, Idempotent = true)]
-        [Description("Health of the LabPAD message system deployed on AWS: reverse proxy, warehouse nodes " +
-                     "(circuit breaker state, failure rate, p95 latency), the shared cache (ElastiCache Redis) and " +
+        [Description("Health of the LabPAD message system deployed on Google Cloud: reverse proxy, warehouse nodes " +
+                     "(circuit breaker state, failure rate, p95 latency), the shared cache (Memorystore Redis) and " +
                      "end-to-end latency. Returns a verdict (healthy/degraded/down) and a list of concrete findings. " +
                      "Start here for any question about whether the system works.")]
         public async Task<HealthReport> GetSystemHealthAsync(CancellationToken ct)
@@ -60,7 +60,7 @@ namespace WarehouseMcp.Tools
             ToolErrors.Guard(() => _gateway.GetMetricsAsync(ct));
 
         [McpServerTool(Name = "get_deployment_info", ReadOnly = true, Idempotent = true)]
-        [Description("Which version (git commit) of the system is deployed, in which environment and AWS region, " +
+        [Description("Which version (git commit) of the system is deployed, in which environment and Google Cloud region, " +
                      "and which warehouse nodes the MCP server knows about.")]
         public DeploymentInfo GetDeploymentInfo() => new(
             _settings.Version,
@@ -73,7 +73,7 @@ namespace WarehouseMcp.Tools
             StartedAt);
 
         [McpServerTool(Name = "get_recent_logs", ReadOnly = true, Idempotent = true)]
-        [Description("Recent log lines of one service from CloudWatch Logs. Services: proxy, mcp, dw-1, dw-2, dw-3, " +
+        [Description("Recent log lines of one service from Google Cloud Logging. Services: proxy, mcp, dw-1, dw-2, dw-3, " +
                      "nginx. Use it to explain a finding of get_system_health (why a node fails, what the proxy retried).")]
         public async Task<object> GetRecentLogsAsync(
             [Description("Service name: proxy, mcp, nginx, dw-1, dw-2 or dw-3")] string service,
@@ -84,7 +84,7 @@ namespace WarehouseMcp.Tools
         {
             if (!_logs.Configured)
             {
-                return new { configured = false, note = "No CloudWatch log group configured (local run): use docker logs." };
+                return new { configured = false, note = "No Cloud Logging project configured (local run): use docker logs." };
             }
             string name = (service ?? string.Empty).Trim().ToLowerInvariant();
             if (name.Length == 0 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))

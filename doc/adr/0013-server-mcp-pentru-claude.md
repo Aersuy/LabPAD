@@ -1,12 +1,12 @@
 # ADR 0013 - Server MCP: Claude observa si opereaza sistemul
 
-Stare: Acceptat (2026-12-03).
+Stare: Acceptat (2026-12-04).
 
 ## Context
 
 Cerinta: un server MCP conectat la Claude ca *custom connector*, integrat astfel incat AI-ul sa fie
 util. Un sistem distribuit e greu de inteles din exterior: starea e impartita intre proxy (breaker,
-cache, latente), noduri, baza si loguri pe doua instante. Exact aici un asistent care poate interoga
+cache, latente), noduri, baza si loguri pe doua VM-uri. Exact aici un asistent care poate interoga
 toate aceste surse si le poate pune cap la cap aduce valoare.
 
 ## Optiuni considerate
@@ -24,9 +24,9 @@ transport Streamable HTTP, **stateless** (un deploy sau o repornire nu rupe nici
 
 | Unealta | Ce face | Tip |
 | --- | --- | --- |
-| `get_system_health` | verdict (healthy/degraded/down) + constatari concrete: breaker deschis, rata de esec, p95, erori ElastiCache, fault injection activ | citire |
+| `get_system_health` | verdict (healthy/degraded/down) + constatari concrete: breaker deschis, rata de esec, p95, erori Memorystore, fault injection activ | citire |
 | `get_proxy_metrics` | metricile brute ale proxy-ului | citire |
-| `get_recent_logs` | ultimele linii ale unui serviciu din CloudWatch Logs | citire |
+| `get_recent_logs` | ultimele linii ale unui serviciu din Cloud Logging | citire |
 | `get_deployment_info` | ce commit ruleaza, unde | citire |
 | `list_messages`, `get_message`, `get_message_deliveries` | mesajele si starea livrarilor per receiver | citire |
 | `find_undelivered_messages` | mesajele neconfirmate de toti receiverii (pending / dead-lettered) cu ultima eroare | citire |
@@ -38,13 +38,13 @@ ii spune lui Claude cum e construit sistemul si in ce ordine sa foloseasca unelt
 
 **Securitate.** Un custom connector se configureaza doar cu un URL, deci secretul sta in cale:
 `/mcp/<token>` (capability URL, peste HTTPS). Tokenul (40 caractere) e generat de Terraform, tinut in
-SSM; o cale gresita primeste 404, ca o cale inexistenta, comparatia e in timp constant. nginx
+Secret Manager; o cale gresita primeste 404, ca o cale inexistenta, comparatia e in timp constant. nginx
 blocheaza `/admin` si `/proxy/admin` din internet: doar serverul MCP (din retea interna) le atinge.
 Serverul nu porneste fara token decat cu `MCP_ALLOW_ANONYMOUS=true` (doar local).
 
 ## Consecinte
 
-- HTTPS vine de la API Gateway (certificat AWS), fara domeniu propriu.
-- Logurile ajung in CloudWatch prin driverul `awslogs`; rolul instantei poate citi doar log group-ul
-  proiectului.
+- HTTPS vine de la Cloud Run (certificat Google), fara domeniu propriu.
+- Logurile ajung in Cloud Logging prin driverul `gcplogs`; serverul MCP le citeste prin API-ul REST,
+  cu tokenul service account-ului VM-ului (serverul de metadata), fara SDK si fara chei.
 - Alternativa mai sigura pentru un mediu real: OAuth (MCP authorization) in locul tokenului in URL.

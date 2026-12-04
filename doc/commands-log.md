@@ -14,15 +14,15 @@ token-ul MCP, chei de acces) nu apar: sunt inlocuite cu `<...>`.
 | 4 | `dotnet --list-sdks`, `docker --version`, `gh auth status` | uneltele disponibile | .NET 8 si 9, Docker 29.8, GitHub CLI autentificat |
 | 5 | `dotnet test LabPAD.sln` | linia de baza inainte de modificari | 326 teste trecute |
 | 6 | PowerShell: `winget install --id Hashicorp.Terraform -e` | Terraform (IaC) | Terraform v1.17.2 |
-| 7 | PowerShell: `winget install --id Amazon.AWSCLI -e` | AWS CLI | aws-cli/2.43.2 |
+| 7 | PowerShell: `winget install --id Amazon.AWSCLI -e` | AWS CLI (prima varianta, AWS; abandonata, vezi sectiunea 6) | aws-cli/2.43.2 |
 | 8 | `dotnet package search ModelContextProtocol.AspNetCore --prerelease` | versiunea SDK-ului MCP oficial | 2.4.0 |
 | 9 | `dotnet package search Npgsql.EntityFrameworkCore.PostgreSQL --exact-match` | providerul EF Core pentru PostgreSQL compatibil cu EF 9 | 9.0.4 |
 
-## 2. Store PostgreSQL (RDS) - cod si teste
+## 2. Store PostgreSQL - cod si teste
 
 | # | Comanda | Scop | Rezultat |
 | --- | --- | --- | --- |
-| 10 | `docker run -d --name labpad-pg-test -e POSTGRES_PASSWORD=<...> -p 55432:5432 postgres:16-alpine` | un PostgreSQL local, acelasi motor ca RDS, pentru testele de integrare | container pornit |
+| 10 | `docker run -d --name labpad-pg-test -e POSTGRES_PASSWORD=<...> -p 55432:5432 postgres:16-alpine` | un PostgreSQL local, acelasi motor ca in cloud, pentru testele de integrare | container pornit |
 | 11 | `LABPAD_TEST_POSTGRES="Host=localhost;Port=55432;..." dotnet test LabPAD.sln` | testele, inclusiv cele noi pe PostgreSQL | prima rulare: 1 test picat (asteptare gresita in test: contractul HTTP normalizeaza ora la UTC); corectat |
 | 12 | aceeasi comanda | dupa corectura | 337 trecute |
 | 13 | `dotnet test LabPAD.sln` (fara PostgreSQL) | testele de integrare trebuie sa fie "skipped", nu picate | 331 trecute, 6 skipped |
@@ -41,7 +41,7 @@ token-ul MCP, chei de acces) nu apar: sunt inlocuite cu `<...>`.
 | 21 | `dotnet test LabPAD.sln` | dupa corectura | 1 picat: SDK-ul ascunde mesajul exceptiilor obisnuite; erorile uneltelor sunt acum `McpException` |
 | 22 | `dotnet test LabPAD.sln` | toate | 361 trecute, 6 skipped (PostgreSQL) |
 
-## 4. Infrastructura si livrare (fisiere)
+## 4. Infrastructura si livrare (fisiere, varianta AWS)
 
 | # | Comanda | Scop | Rezultat |
 | --- | --- | --- | --- |
@@ -52,7 +52,7 @@ token-ul MCP, chei de acces) nu apar: sunt inlocuite cu `<...>`.
 | 27 | `cat >> .dockerignore` (`**/.terraform`, `infra/`, `deploy/`, `doc/`) | build-ul lua minute: contextul Docker includea cache-ul de provideri Terraform (809 MB) | contextul redus, build normal |
 | 28 | `docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml up -d --force-recreate proxy mcp nginx` | dupa build, un container ramas din rularea intrerupta ("No such container") | toate 8 servicii `running` |
 
-## 5. Verificarea locala a topologiei cloud (prin nginx, ca prin API Gateway)
+## 5. Verificarea locala a topologiei cloud (prin nginx, ca prin poarta HTTPS)
 
 | # | Comanda | Scop | Rezultat |
 | --- | --- | --- | --- |
@@ -67,3 +67,18 @@ token-ul MCP, chei de acces) nu apar: sunt inlocuite cu `<...>`.
 | 37 | `tools/call set_node_fault {"node":"dw-2","failurePercent":100}` + 30 x `curl .../messages?...` + `get_system_health` | experiment de rezilienta condus prin MCP | `"verdict":"degraded"`, dw-2 `breakerState: Open`, `"failedRequests":0` (proxy-ul a ocolit nodul), constatarea "dw-2: circuit breaker is Open" |
 | 38 | `tools/call set_node_fault {"node":"dw-2"}` | curatarea experimentului | `failurePercent: 0` |
 | 39 | `docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml stop` | oprirea stack-ului local | oprit |
+
+## 6. Trecerea la Google Cloud
+
+Contul AWS nu a putut fi folosit; s-a trecut pe un cont Google Cloud Free Trial. Codul aplicatiei
+ramane; se rescriu infrastructura, livrarea si cititorul de loguri al serverului MCP.
+
+| # | Comanda | Scop | Rezultat |
+| --- | --- | --- | --- |
+| 40 | PowerShell: `winget install --id Google.CloudSDK -e --silent` | Google Cloud CLI | Google Cloud SDK 594.0.1 |
+| 41 | `dotnet test LabPAD.sln` | dupa inlocuirea `CloudWatchLogReader` cu `CloudLoggingReader` (API REST + token din serverul de metadata, fara SDK) si a pachetului AWSSDK | 366 trecute, 6 skipped |
+| 42 | `git rm -r infra/terraform deploy/aws-target.env tools/cloud/target.sh` | configurarea AWS | stearsa |
+| 43 | `terraform fmt && terraform init -backend=false && terraform validate` (in `infra/terraform`, provider `google`) | noua configurare | hashicorp/google v6.50.0, "The configuration is valid." |
+| 44 | `docker compose -f deploy/edge/compose.yml config --quiet` (si `warehouse`) | compose-urile per VM cu driverul `gcplogs` | valide |
+| 45 | `bash -n tools/cloud/*.sh deploy/deploy.sh` | sintaxa scripturilor rescrise pentru gcloud | fara erori |
+| 46 | `python -c "import yaml; yaml.safe_load(open('.github/workflows/ci-cd.yml'))"` | workflow-ul cu jobul de deploy pe WIF | valid |

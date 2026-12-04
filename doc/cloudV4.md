@@ -1,20 +1,24 @@
-## Partea 4 - Aplicatia in nori (AWS)
+## Partea 4 - Aplicatia in nori (Google Cloud)
 
-Sistemul din partea 3 (sender -> proxy -> trei noduri data-warehouse -> receiver) ruleaza in AWS.
-Functionalitatea e aceeasi; se schimba **unde** si **cu ce** ruleaza: instante EC2, containere din
-ECR, store-ul in RDS, cache-ul in ElastiCache, intrarea publica prin API Gateway, totul creat de
-Terraform si livrat de GitHub Actions. In plus, un server MCP ii permite lui Claude sa observe si sa
-opereze sistemul.
+Sistemul din partea 3 (sender -> proxy -> trei noduri data-warehouse -> receiver) ruleaza in Google
+Cloud. Functionalitatea e aceeasi; se schimba **unde** si **cu ce** ruleaza: VM-uri Compute Engine,
+containere din Artifact Registry, store-ul in Cloud SQL, cache-ul in Memorystore, intrarea publica
+HTTPS printr-un serviciu Cloud Run, totul creat de Terraform si livrat de GitHub Actions. In plus, un
+server MCP ii permite lui Claude sa observe si sa opereze sistemul.
+
+(Prima varianta a infrastructurii a fost scrisa pentru AWS; s-a trecut la Google Cloud pentru ca
+contul disponibil e un Free Trial GCP. Codul aplicatiei nu s-a schimbat la mutare, doar
+`infra/`, `deploy/`, `tools/cloud/`, jobul de CD si cititorul de loguri al serverului MCP.)
 
 ### Ce sarcina acopera fiecare parte
 
 | Sarcina din enunt | Implementare | Unde |
 | --- | --- | --- |
-| Optiunea 2: migrarea in cloud (instante, aplicatii, reverse proxy, diagrama) | 2 instante EC2 t3.micro: `edge` (nginx + proxy + MCP) si `warehouse` (dw-1..dw-3); nginx ca reverse proxy in fata smart proxy-ului | `infra/terraform/compute.tf`, `deploy/` |
-| CI/CD | GitHub Actions: build + 300+ teste (si integrare pe PostgreSQL) la fiecare push/PR; deploy doar daca trec | `.github/workflows/ci-cd.yml`, ADR 0011 |
-| Containere in loc de instante configurate manual | 3 imagini Docker in Amazon ECR, rulate cu Docker Compose pe EC2 | `tools/cloud/build-images.sh`, ADR 0011 |
-| Servicii cloud in locul dependentelor | SQLite -> **RDS PostgreSQL**; Redis -> **ElastiCache**; HTTPS -> **API Gateway**; loguri -> **CloudWatch Logs**; secrete -> **SSM Parameter Store** | ADR 0009, 0010 |
-| Automatizarea provizionarii | Terraform pentru tot mediul; cloud-init pentru configurarea instantelor | `infra/terraform/`, ADR 0012 |
+| Optiunea 2: migrarea in cloud (instante, aplicatii, reverse proxy, diagrama) | 2 VM-uri e2-micro: `edge` (nginx + proxy + MCP) si `warehouse` (dw-1..dw-3); nginx ca reverse proxy in fata smart proxy-ului | `infra/terraform/compute.tf`, `deploy/` |
+| CI/CD | GitHub Actions: build + 370 teste (si integrare pe PostgreSQL) la fiecare push/PR; deploy doar daca trec | `.github/workflows/ci-cd.yml`, ADR 0011 |
+| Containere | 3 imagini Docker in Artifact Registry, rulate cu Docker Compose pe VM-uri; poarta HTTPS e un container pe Cloud Run | `tools/cloud/build-images.sh`, `gateway.tf`, ADR 0011 |
+| Servicii cloud in locul dependentelor | SQLite -> **Cloud SQL PostgreSQL**; Redis -> **Memorystore**; HTTPS -> **Cloud Run**; loguri -> **Cloud Logging**; secrete -> **Secret Manager** | ADR 0009, 0010 |
+| Automatizarea provizionarii | Terraform pentru tot mediul (inclusiv API-urile si IAM); startup script pentru configurarea VM-urilor | `infra/terraform/`, ADR 0012 |
 | Integrare AI | Server MCP (custom connector Claude): sanatate, livrari, loguri, fault injection | `src/integration-service/WarehouseMcp`, ADR 0013 |
 
 ### Diagrama
@@ -27,82 +31,87 @@ flowchart LR
         GH[GitHub Actions]
     end
 
-    APIGW[API Gateway HTTP API<br/>HTTPS, throttling]
+    RUN[Cloud Run labpad-gateway<br/>HTTPS, Caddy pass-through]
 
-    subgraph VPC["VPC 10.40.0.0/16 (eu-central-1)"]
-        subgraph EDGE["EC2 edge (t3.micro)"]
+    subgraph VPC["VPC labpad-vpc, subnet 10.40.0.0/24 (us-central1)"]
+        subgraph EDGE["VM labpad-edge (e2-micro)"]
             NG[nginx :80]
             PX[reverse proxy :7000<br/>round robin, retry, breaker, cache]
             MCP[MCP server :7100]
         end
-        subgraph WH["EC2 warehouse (t3.micro)"]
+        subgraph WH["VM labpad-warehouse (e2-micro)"]
             D1[dw-1 :7001]
             D2[dw-2 :7002]
             D3[dw-3 :7003]
         end
-        RDS[(RDS PostgreSQL 16<br/>db.t4g.micro)]
-        EC[(ElastiCache Redis 7<br/>cache.t3.micro)]
     end
 
-    CW[CloudWatch Logs]
-    ECR[ECR: 3 imagini]
-    S3[S3: release bundles]
-    SSM[SSM: parametri, secrete,<br/>Run Command]
+    subgraph PSA["Private service access (IP privat)"]
+        SQL[(Cloud SQL PostgreSQL 16<br/>db-f1-micro)]
+        MEM[(Memorystore Redis 7.2<br/>Basic 1 GB)]
+    end
 
-    C --> APIGW
-    CL -- /mcp/token --> APIGW
-    APIGW --> NG
+    LOG[Cloud Logging]
+    AR[Artifact Registry: 3 imagini]
+    SM[Secret Manager:<br/>conexiunea DB, token MCP]
+    IAP[Identity-Aware Proxy<br/>SSH]
+
+    C --> RUN
+    CL -- /mcp/token --> RUN
+    RUN -- Direct VPC egress --> NG
     NG -- / --> PX
     NG -- /mcp/ --> MCP
     MCP --> PX
     MCP -. /admin/fault .-> D1 & D2 & D3
     PX --> D1 & D2 & D3
-    PX <--> EC
-    D1 & D2 & D3 --> RDS
-    EDGE & WH -. awslogs .-> CW
-    MCP -. citeste .-> CW
-    GH -- push imagini --> ECR
-    GH -- bundle --> S3
-    GH -- send-command --> SSM
-    SSM -. deploy.sh .-> EDGE & WH
-    EDGE & WH -. pull .-> ECR
+    PX <--> MEM
+    D1 & D2 & D3 --> SQL
+    EDGE & WH -. gcplogs .-> LOG
+    MCP -. citeste .-> LOG
+    GH -- WIF: push imagini --> AR
+    GH -- WIF: gcloud compute ssh --> IAP
+    IAP -. deploy.sh .-> EDGE & WH
+    EDGE & WH -. pull .-> AR
+    EDGE & WH -. la deploy .-> SM
 ```
 
-Straturi de load balancing (PAD L3.1, "layered load balancing"): API Gateway (L7 gestionat, TLS) ->
-nginx (reverse proxy clasic, rutare pe cale, blocheaza `/admin`) -> smart proxy-ul din partea 3
-(round robin peste noduri, retry, breaker, cache) -> noduri.
+Straturi de load balancing (PAD L3.1, "layered load balancing"): Cloud Run (L7 gestionat, TLS,
+scaleaza la zero) -> nginx (reverse proxy clasic, rutare pe cale, blocheaza `/admin`) -> smart
+proxy-ul din partea 3 (round robin peste noduri, retry, breaker, cache) -> noduri.
 
-Securitate de retea: din internet e deschis doar portul 80 al instantei edge. Nodurile accepta
-conexiuni doar de la edge, RDS doar de la warehouse, ElastiCache doar de la edge. Nu exista SSH:
-acces la instante prin SSM Session Manager.
+Securitate de retea: VM-urile nu accepta nimic din internet. nginx accepta doar din subnet (poarta
+Cloud Run intra in VPC cu adrese din subnet), nodurile doar de la VM-ul edge, SSH doar din plaja
+Identity-Aware Proxy. Cloud SQL si Memorystore nu au adrese publice.
 
-Numar de instante: M = 3 noduri + proxy + SGBD + cache = 6; folosim 2 instante EC2 plus 2 servicii
-gestionate (enuntul permite intre 2 si M).
+Numar de instante: M = 3 noduri + proxy + SGBD + cache = 6; folosim 2 VM-uri plus 2 servicii
+gestionate si un serviciu Cloud Run (enuntul permite intre 2 si M).
 
 ### Cum se ridica de la zero
 
-Preconditii: AWS CLI configurat (`aws configure`), Terraform, Docker, Git Bash.
+Preconditii: Google Cloud CLI autentificat (`gcloud auth login` si
+`gcloud auth application-default login`, pentru Terraform), un proiect cu facturare (Free Trial),
+Terraform, Docker, Git Bash.
 
 ```
-bash tools/cloud/infra-up.sh          # terraform init + apply (~10 min), scrie deploy/aws-target.env
-bash tools/cloud/build-images.sh      # 3 imagini -> ECR (sau lasati CD-ul sa o faca)
-bash tools/cloud/deploy.sh            # S3 + SSM Run Command pe ambele instante + smoke test
-bash tools/cloud/mcp-url.sh           # URL-ul pentru Claude (secret)
+bash tools/cloud/infra-up.sh <project-id>   # terraform apply (~15 min), scrie deploy/gcp-target.env
+bash tools/cloud/build-images.sh            # 3 imagini -> Artifact Registry (sau lasati CD-ul)
+bash tools/cloud/deploy.sh                  # IAP SSH pe ambele VM-uri + smoke test prin HTTPS
+bash tools/cloud/mcp-url.sh                 # URL-ul pentru Claude (secret)
 ```
 
-Dupa ce `deploy/aws-target.env` (cu rolul OIDC) e in repository, fiecare push pe `master` sau `lab4`
-face build, teste, imagini si deploy automat.
+Dupa ce `deploy/gcp-target.env` (proiect, provider WIF, service account) e in repository, fiecare
+push pe `master` sau `lab4` face build, teste, imagini si deploy automat.
 
 Totul se sterge cu `bash tools/cloud/infra-down.sh`.
 
 ### Verificare
 
 ```
-URL=$(aws ssm get-parameter --name /labpad/public-url --query Parameter.Value --output text)
-curl $URL/health                       # un nod raspunde prin API Gateway -> nginx -> proxy
+. deploy/gcp-target.env; URL=$PUBLIC_URL
+curl $URL/health                       # un nod raspunde prin Cloud Run -> nginx -> proxy
 curl $URL/proxy/upstreams              # breaker-ul fiecarui nod
 curl "$URL/messages?limit=5"
-curl $URL/metrics                      # hit-uri ElastiCache, latente p50/p95/p99
+curl $URL/metrics                      # hit-uri Memorystore, latente p50/p95/p99
 curl -i $URL/admin/fault               # 403: instrumentele de laborator nu sunt publice
 ```
 
@@ -122,7 +131,7 @@ curl http://localhost:8080/health
 
 ### Claude - custom connector
 
-1. `bash tools/cloud/mcp-url.sh` afiseaza `https://<api>.execute-api.eu-central-1.amazonaws.com/mcp/<token>`.
+1. `bash tools/cloud/mcp-url.sh` afiseaza `https://labpad-gateway-<...>.run.app/mcp/<token>`.
 2. claude.ai -> Settings -> Connectors -> **Add custom connector**: un nume (LabPAD) si URL-ul de mai
    sus, fara OAuth.
 3. Intr-o conversatie, activati connectorul si intrebati, de exemplu:
@@ -133,17 +142,20 @@ curl http://localhost:8080/health
 
 Uneltele si regulile lor: ADR 0013.
 
-### Cost (cont nou, AWS Free plan)
+### Cost (Free Trial: 300 USD credit, 90 de zile)
 
-| Resursa | Free tier | Dupa |
+| Resursa | Always Free | Altfel (aprox., us-central1) |
 | --- | --- | --- |
-| 2 x EC2 t3.micro | 750 h/luna in total | ~8 USD/luna fiecare |
-| RDS db.t4g.micro, 20 GB | 750 h/luna | ~13 USD/luna |
-| ElastiCache cache.t3.micro | acoperit din credite | ~12 USD/luna |
-| IPv4 publice (EIP + 1 instanta) | acoperit din credite | ~3.6 USD/luna fiecare |
-| API Gateway, ECR, S3, CloudWatch | 1M cereri / 500 MB / 5 GB | centi |
+| VM e2-micro (2) | 1 VM/luna in us-central1 | ~7 USD/luna al doilea |
+| Cloud SQL db-f1-micro, 10 GB HDD | nu | ~10 USD/luna |
+| Memorystore Redis Basic 1 GB | nu | ~35 USD/luna |
+| Cloud Run (scaleaza la zero) | 2M cereri/luna | ~0 |
+| Artifact Registry | 0.5 GB | centi |
+| Secret Manager, Cloud Logging | 6 versiuni / 50 GB | ~0 |
+| IPv4 externe pe VM-uri (2) | nu | ~3 USD/luna fiecare |
 
-Contul nou primeste credite; `infra-down.sh` opreste orice cost cand laboratorul s-a terminat.
+In total ~60 USD/luna, adica ~2 USD/zi din credit. `infra-down.sh` opreste orice cost cand
+laboratorul s-a terminat; Memorystore e primul de sters daca trebuie economisit (ADR 0010).
 
 ### Jurnalul comenzilor
 

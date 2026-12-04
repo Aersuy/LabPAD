@@ -13,11 +13,11 @@ namespace WarehouseMcp.Configuration
     {
         // Sent to the client at initialization: how Claude should use the tools.
         public const string Instructions =
-            "You operate LabPAD, a distributed publish/subscribe message system deployed on AWS. " +
+            "You operate LabPAD, a distributed publish/subscribe message system deployed on Google Cloud. " +
             "Senders publish messages on subjects; three data-warehouse nodes (dw-1..dw-3) store them in a shared " +
-            "PostgreSQL database (Amazon RDS); receivers pull deliveries and ack them. Clients reach the nodes only " +
+            "PostgreSQL database (Cloud SQL); receivers pull deliveries and ack them. Clients reach the nodes only " +
             "through a reverse proxy (round robin, retry with backoff, circuit breaker, bulkhead) that caches reads " +
-            "in ElastiCache Redis. Start with get_system_health. To explain a problem, combine its findings with " +
+            "in Memorystore Redis. Start with get_system_health. To explain a problem, combine its findings with " +
             "get_recent_logs of the service involved and, for stuck messages, find_undelivered_messages. " +
             "Operations tools (set_node_fault, set_proxy_cache) change the live system: say what you will change " +
             "and clear faults you set when the experiment is over.";
@@ -74,8 +74,8 @@ namespace WarehouseMcp.Configuration
         }
 
         public static ILogReader CreateLogReader(McpSettings settings) =>
-            string.IsNullOrWhiteSpace(settings.LogGroup)
+            string.IsNullOrWhiteSpace(settings.LogProject)
                 ? new NoLogReader()
-                : new CloudWatchLogReader(settings.LogGroup, settings.Region, TimeProvider.System);
+                : new CloudLoggingReader(new HttpClient { Timeout = TimeSpan.FromSeconds(10) }, settings.LogProject, TimeProvider.System);
     }
 }

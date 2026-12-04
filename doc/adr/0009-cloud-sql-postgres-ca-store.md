@@ -1,22 +1,22 @@
-# ADR 0009 - Amazon RDS for PostgreSQL in locul fisierului SQLite comun
+# ADR 0009 - Cloud SQL for PostgreSQL in locul fisierului SQLite comun
 
-Stare: Acceptat (2026-12-03). Inlocuieste, pentru mediul cloud, ADR 0001 (local ramane valabil).
+Stare: Acceptat (2026-12-04). Inlocuieste, pentru mediul cloud, ADR 0001 (local ramane valabil).
 
 ## Context
 
 In partea 3 cele trei noduri DW folosesc **acelasi fisier SQLite** pe un volum comun (ADR 0001). Asta
 merge doar pe **un singur host**: un volum Docker nu se poate monta pe doua masini, iar SQLite peste
 un sistem de fisiere de retea nu garanteaza blocarile. Enuntul partii 4 cere migrarea in cloud si
-inlocuirea SGBD-ului cu un serviciu echivalent al providerului.
+inlocuirea SGBD-ului cu un serviciu echivalent al providerului (Google Cloud).
 
 ## Optiuni considerate
 
 | Optiune | Pentru | Contra |
 | --- | --- | --- |
-| A. SQLite pe volum, toate nodurile pe o instanta | zero schimbari de cod | nu e un serviciu cloud; nodurile raman legate de un host; un disc EBS = un punct unic de cadere |
-| B. SQLite pe Amazon EFS | nodurile pe mai multe instante | blocarile SQLite peste NFS nu sunt sigure, exact cazul pe care documentatia SQLite il interzice |
-| **C. Amazon RDS for PostgreSQL** | server de baze de date gestionat (backup, patch-uri, criptare); nodurile pe orice host; acelasi EF Core, doar alt provider | un hop de retea pe fiecare interogare; cost (acoperit de free tier: db.t4g.micro, 20 GB) |
-| D. Amazon DynamoDB | serverless, free tier permanent | alt model de date: ar trebui rescris tot `db-service` (tranzactii conditionale, interogari paginate) |
+| A. SQLite pe volum, toate nodurile pe un VM | zero schimbari de cod | nu e un serviciu cloud; nodurile raman legate de un host; un disc = un punct unic de cadere |
+| B. SQLite pe Filestore (NFS) | nodurile pe mai multe VM-uri | blocarile SQLite peste NFS nu sunt sigure; Filestore minim 1 TB |
+| **C. Cloud SQL for PostgreSQL** | server gestionat (patch-uri, criptare, monitorizare); nodurile pe orice host; acelasi EF Core, doar alt provider | un hop de retea pe fiecare interogare; nu e in Always Free (platit din creditele de trial, ~10 USD/luna pe db-f1-micro) |
+| D. Firestore | Always Free | alt model de date: ar trebui rescris tot `db-service` (actualizari conditionale, interogari paginate) |
 
 ## Decizie
 
@@ -40,10 +40,12 @@ Ce a trebuit adaptat (si de ce e suficient):
 
 ## Consecinte
 
-- Nodurile nu mai depind de un volum: pot rula pe orice instanta din VPC. In cloud ruleaza pe
-  instanta `warehouse`, iar baza e accesibila **doar** din security group-ul ei (nu e publica).
-- Parola e generata de Terraform si ajunge pe instanta doar la deploy, din SSM Parameter Store
-  (SecureString); conexiunea e criptata (`SSL Mode=Require`).
+- Instanta Cloud SQL **nu are adresa publica**: e accesibila doar prin IP privat (private service
+  access, peering cu VPC-ul proiectului), iar conexiunea e criptata (`ssl_mode = ENCRYPTED_ONLY`,
+  `SSL Mode=Require`).
+- PostgreSQL 16 porneste implicit in editia Enterprise Plus, fara tier partajat: Terraform cere
+  explicit `edition = "ENTERPRISE"` cu `db-f1-micro`, cel mai mic (si mai ieftin) tier.
+- Parola e generata de Terraform si ajunge pe VM doar la deploy, din Secret Manager.
 - CI ruleaza testele de integrare `test/UnitTests/Cloud/PostgresStoreTests.cs` pe un container
-  `postgres:16`, acelasi motor ca RDS. Local, fara `LABPAD_TEST_POSTGRES`, sunt raportate ca "skipped".
+  `postgres:16`, acelasi motor ca in cloud. Local, fara `LABPAD_TEST_POSTGRES`, sunt "skipped".
 - `docker-compose.cloud-local.yml` ruleaza aceeasi configurare local, cu un container PostgreSQL.

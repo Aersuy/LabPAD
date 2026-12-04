@@ -21,7 +21,7 @@ namespace WarehouseMcp.Tools
     // Turns the raw state of the system into findings a person (or Claude) can act on.
     // Pure, so the rules are tested without a running system. The thresholds are the
     // ones that matter for this system: the proxy's breaker, its cache backend (Redis /
-    // ElastiCache) and the end-to-end latency against the upstream timeout.
+    // Memorystore) and the end-to-end latency against the upstream timeout.
     public static class SystemDiagnosis
     {
         public const double SlowP95Ms = 1000;
@@ -69,7 +69,7 @@ namespace WarehouseMcp.Tools
             {
                 if (metrics.CacheBackendErrors > 0)
                 {
-                    findings.Add($"The cache backend (Redis / ElastiCache) failed {metrics.CacheBackendErrors} times: reads are served by the nodes, uncached.");
+                    findings.Add($"The cache backend (Redis / Memorystore) failed {metrics.CacheBackendErrors} times: reads are served by the nodes, uncached.");
                 }
                 if (metrics.EndToEnd.P95Ms >= SlowP95Ms)
                 {

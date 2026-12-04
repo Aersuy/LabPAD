@@ -1,28 +1,24 @@
 #!/usr/bin/env bash
 # Sourced by the scripts under tools/cloud/, from the repository root.
-# Region and project come from deploy/aws-target.env (written by target.sh after
-# terraform apply, committed, read by the CD job too), unless already set.
+# The target (project, region, zone, registry, public URL, CD identity) comes from
+# deploy/gcp-target.env, written by infra-up.sh from the Terraform outputs and
+# committed: none of it is secret, and the CD job reads the same file.
 
 load_target() {
-    if [ -f deploy/aws-target.env ]; then
+    if [ -f deploy/gcp-target.env ]; then
         # shellcheck disable=SC1091
-        . deploy/aws-target.env
+        . deploy/gcp-target.env
     fi
-    AWS_REGION="${AWS_REGION:-eu-central-1}"
-    PROJECT="${PROJECT:-labpad}"
-    export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION" PROJECT
+    NAME="${NAME:-labpad}"
+    REGION="${REGION:-us-central1}"
+    ZONE="${ZONE:-us-central1-a}"
+    [ -n "${PROJECT_ID:-}" ] || { echo "PROJECT_ID is not set (deploy/gcp-target.env): run tools/cloud/infra-up.sh first"; exit 1; }
+    REGISTRY="${REGION}-docker.pkg.dev/${PROJECT_ID}/${NAME}"
+    export NAME REGION ZONE PROJECT_ID REGISTRY
 }
 
-require_aws() {
-    command -v aws >/dev/null || { echo "'aws' (AWS CLI v2) was not found, install it and run again"; exit 1; }
-    aws sts get-caller-identity --query Account --output text >/dev/null \
-        || { echo "AWS credentials are not configured (aws configure, or AWS_PROFILE)"; exit 1; }
-}
-
-account_id() { aws sts get-caller-identity --query Account --output text; }
-
-registry() { echo "$(account_id).dkr.ecr.${AWS_REGION}.amazonaws.com"; }
-
-parameter() {
-    aws ssm get-parameter --name "/${PROJECT}/$1" --query Parameter.Value --output text
+require_gcloud() {
+    command -v gcloud >/dev/null || { echo "'gcloud' (Google Cloud CLI) was not found, install it and run again"; exit 1; }
+    gcloud auth list --filter=status:ACTIVE --format="value(account)" | grep -q . \
+        || { echo "gcloud is not authenticated (gcloud auth login)"; exit 1; }
 }

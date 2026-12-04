@@ -2,7 +2,7 @@
 #
 #   docker compose -f docker-compose.yml -f docker-compose.cloud-local.yml up -d --build proxy mcp nginx
 #
-# - the warehouse nodes use a PostgreSQL server (the engine of Amazon RDS) instead of the
+# - the warehouse nodes use a PostgreSQL server (the engine of Cloud SQL) instead of the
 #   shared SQLite file,
 # - nginx with the exact configuration of the edge instance sits in front, on :8080,
 #   so http://localhost:8080/... behaves like the public API Gateway URL (minus TLS),

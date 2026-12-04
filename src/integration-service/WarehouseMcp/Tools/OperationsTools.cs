@@ -66,7 +66,7 @@ namespace WarehouseMcp.Tools
         }
 
         [McpServerTool(Name = "set_proxy_cache", Destructive = true, Idempotent = true)]
-        [Description("Turns the reverse proxy's shared response cache (ElastiCache Redis) on or off, to compare latency with and without it.")]
+        [Description("Turns the reverse proxy's shared response cache (Memorystore Redis) on or off, to compare latency with and without it.")]
         public async Task<CacheSettingsResource> SetProxyCacheAsync(
             [Description("true to enable the cache, false to disable it")] bool enabled, CancellationToken ct = default)
         {
