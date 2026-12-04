@@ -368,3 +368,6 @@ CLAUDE.md
 
 # Evidence of the part 3 measurements: the logs of a run are committed on purpose
 !doc/results/**/*.log
+
+# The MCP server keeps its log readers (source code) in a Logs/ folder.
+!src/integration-service/WarehouseMcp/Logs/

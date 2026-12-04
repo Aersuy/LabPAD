@@ -104,3 +104,6 @@ ramane; se rescriu infrastructura, livrarea si cititorul de loguri al serverului
 | 66 | `dotnet test LabPAD.sln` | dupa corectura | 367 trecute, 6 skipped |
 | 67 | `bash tools/cloud/build-images.sh 25332da8f1ba && bash tools/cloud/deploy.sh 25332da8f1ba` | livrarea corecturii | toate serviciile raspund |
 | 68 | MCP `set_node_fault {"node":"dw-3","failurePercent":100}`, `list_nodes`, `set_node_fault {"node":"dw-3"}`, `list_nodes` | verificarea in cloud | dw-3 `faulted`, `failurePercent 100`; dupa curatare `ok` |
+| 69 | `git push -u origin lab4` | branch nou pe GitHub; porneste pipeline-ul | CI picat la build: `ILogReader` not found |
+| 70 | `git check-ignore -v src/integration-service/WarehouseMcp/Logs/LogReader.cs` | de ce lipseste fisierul | `.gitignore:35:[Ll]ogs/` (sablonul Visual Studio ignora orice folder `Logs/`): fisierul nu fusese niciodata in git, local exista pe disc |
+| 71 | `!src/integration-service/WarehouseMcp/Logs/` in `.gitignore`, `git add`, build pe o clona curata | corectura, verificata ca pe runner | "Build succeeded." |
