@@ -33,10 +33,12 @@ ssh_vm() {
 deploy_role() {
     local role="$1" vm="$NAME-$1"
     echo "Deploying $VERSION to $vm"
-    # A fresh VM needs a moment before IAP SSH and OS Login accept it.
+    # A fresh VM needs a moment before IAP SSH and OS Login accept it. The bundle is
+    # staged in the home of whoever deploys (a developer, or the CD service account):
+    # a shared /tmp folder would belong to the first one and refuse the others.
     local ready=""
     for _ in $(seq 1 20); do
-        if ssh_vm "$vm" "rm -rf /tmp/labpad-release && mkdir -p /tmp/labpad-release"; then
+        if ssh_vm "$vm" "rm -rf ~/labpad-release && mkdir -p ~/labpad-release"; then
             ready=yes
             break
         fi
@@ -45,8 +47,8 @@ deploy_role() {
     done
     [ -n "$ready" ] || { echo "Could not reach $vm over IAP SSH"; exit 1; }
 
-    gcloud compute scp --recurse "$BUNDLE"/* "$vm:/tmp/labpad-release/" "${SSH_FLAGS[@]}" </dev/null
-    ssh_vm "$vm" "sudo rm -rf /opt/labpad/release && sudo mkdir -p /opt/labpad && sudo cp -r /tmp/labpad-release /opt/labpad/release && sudo bash /opt/labpad/release/deploy.sh $VERSION"
+    gcloud compute scp --recurse "$BUNDLE"/* "$vm:labpad-release/" "${SSH_FLAGS[@]}" </dev/null
+    ssh_vm "$vm" "sudo rm -rf /opt/labpad/release && sudo mkdir -p /opt/labpad && sudo cp -r ~/labpad-release /opt/labpad/release && sudo bash /opt/labpad/release/deploy.sh $VERSION"
 }
 
 # The nodes first: the proxy of the new version must find them already running.

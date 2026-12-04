@@ -107,3 +107,5 @@ ramane; se rescriu infrastructura, livrarea si cititorul de loguri al serverului
 | 69 | `git push -u origin lab4` | branch nou pe GitHub; porneste pipeline-ul | CI picat la build: `ILogReader` not found |
 | 70 | `git check-ignore -v src/integration-service/WarehouseMcp/Logs/LogReader.cs` | de ce lipseste fisierul | `.gitignore:35:[Ll]ogs/` (sablonul Visual Studio ignora orice folder `Logs/`): fisierul nu fusese niciodata in git, local exista pe disc |
 | 71 | `!src/integration-service/WarehouseMcp/Logs/` in `.gitignore`, `git add`, build pe o clona curata | corectura, verificata ca pe runner | "Build succeeded." |
+| 72 | `git push` (a doua rulare a pipeline-ului) | CI dupa corectura | **Build and test: trecut**. Deploy: WIF, gcloud si imaginile din CD reusite; deploy-ul pe VM picat: `rm: cannot remove '/tmp/labpad-release/...': Permission denied` (folderul fusese creat de livrarile de pe laptop, cu alt utilizator OS Login) |
+| 73 | pachetul pus in `~/labpad-release` al celui care livreaza; `bash tools/cloud/deploy.sh 25332da8f1ba` | corectura, verificata local | toate serviciile raspund, smoke test trecut |

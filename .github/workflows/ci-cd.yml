@@ -2,7 +2,7 @@
 #
 # CI, on every push and pull request: build the solution and run every test, the
 # PostgreSQL integration tests included (against a postgres:16 service container, the
-# engine of the RDS store).
+# engine of the Cloud SQL store).
 # CD, only on a push to a deploy branch and only if CI passed: build the images, push
 # them to Artifact Registry, deploy them to the Compute Engine VMs (SSH through IAP)
 # and smoke test the public URL. Google Cloud access is Workload Identity Federation
