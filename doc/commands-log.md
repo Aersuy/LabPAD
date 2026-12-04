@@ -82,3 +82,8 @@ ramane; se rescriu infrastructura, livrarea si cititorul de loguri al serverului
 | 44 | `docker compose -f deploy/edge/compose.yml config --quiet` (si `warehouse`) | compose-urile per VM cu driverul `gcplogs` | valide |
 | 45 | `bash -n tools/cloud/*.sh deploy/deploy.sh` | sintaxa scripturilor rescrise pentru gcloud | fara erori |
 | 46 | `python -c "import yaml; yaml.safe_load(open('.github/workflows/ci-cd.yml'))"` | workflow-ul cu jobul de deploy pe WIF | valid |
+| 47 | `gcloud auth login --update-adc` | autentificarea CLI-ului si a Terraform (Application Default Credentials) prin browser, fara chei | autentificat |
+| 48 | `gcloud projects list`, `gcloud billing accounts list`, `gcloud billing projects describe <proiect>` | proiectul si facturarea (Free Trial) | un proiect, `billingEnabled: True` |
+| 49 | `gcloud config set project <proiect>`, `gcloud auth application-default set-quota-project <proiect>` | proiectul implicit | setat |
+| 50 | `bash tools/cloud/infra-up.sh <proiect>` | prima creare a mediului | API-urile, VPC-ul, VM-urile create; esec la `google_service_networking_connection`: "invalid authentication credentials" (API-ul Service Networking abia activat, permisiunile agentului de serviciu nu se propagasera) |
+| 51 | `bash tools/cloud/infra-up.sh <proiect>` (a doua oara) | Terraform reia de unde a ramas (idempotent) | vezi mai jos |

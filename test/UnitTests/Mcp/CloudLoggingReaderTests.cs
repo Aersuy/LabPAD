@@ -50,7 +50,7 @@ namespace UnitTests.Mcp
             Assert.Contains("logName=\"projects/labpad-1/logs/gcplogs-docker-driver\"", filter);
             Assert.Contains("jsonPayload.container.name=\"/dw-2\"", filter);
             Assert.Contains("timestamp>=\"2026-12-04T09:45:00.000Z\"", filter);
-            Assert.DoesNotContain("jsonPayload.data", filter);
+            Assert.DoesNotContain("jsonPayload.message", filter);
         }
 
         // The text is quoted in the query: a quote in it must not end the term early.
@@ -59,7 +59,7 @@ namespace UnitTests.Mcp
         {
             string filter = CloudLoggingReader.BuildFilter("p", "proxy", Now, "Error\" OR logName:\"x");
 
-            Assert.EndsWith("AND jsonPayload.data:\"Error OR logName:x\"", filter);
+            Assert.EndsWith("AND jsonPayload.message:\"Error OR logName:x\"", filter);
         }
 
         [Fact]
@@ -69,8 +69,8 @@ namespace UnitTests.Mcp
             {
                 Entries = """
                 {"entries":[
-                  {"timestamp":"2026-12-04T09:59:00Z","jsonPayload":{"container":{"name":"/dw-1"},"data":"second\n"}},
-                  {"timestamp":"2026-12-04T09:58:00Z","jsonPayload":{"container":{"name":"/dw-1"},"data":"first"}}
+                  {"timestamp":"2026-12-04T09:59:00Z","jsonPayload":{"container":{"name":"/dw-1"},"message":"second\n"}},
+                  {"timestamp":"2026-12-04T09:58:00Z","jsonPayload":{"container":{"name":"/dw-1"},"message":"first"}}
                 ]}
                 """,
             };

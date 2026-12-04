@@ -21,8 +21,13 @@ BUNDLE="$(mktemp -d)"
 trap 'rm -rf "$BUNDLE"' EXIT
 cp -r deploy/edge deploy/warehouse deploy/deploy.sh "$BUNDLE/"
 
+# The host key of a new VM is unknown, and nobody is there to accept it (the CD job,
+# or PuTTY on Windows, would wait forever). The connection goes through IAP, which
+# authenticates and routes to this exact VM, so the host key adds nothing here.
+SSH_FLAGS=(--project "$PROJECT_ID" --zone "$ZONE" --tunnel-through-iap --quiet --strict-host-key-checking=no)
+
 ssh_vm() {
-    gcloud compute ssh "$1" --project "$PROJECT_ID" --zone "$ZONE" --tunnel-through-iap --quiet --command "$2"
+    gcloud compute ssh "$1" "${SSH_FLAGS[@]}" --command "$2" </dev/null
 }
 
 deploy_role() {
@@ -40,8 +45,7 @@ deploy_role() {
     done
     [ -n "$ready" ] || { echo "Could not reach $vm over IAP SSH"; exit 1; }
 
-    gcloud compute scp --recurse "$BUNDLE"/* "$vm:/tmp/labpad-release/" \
-        --project "$PROJECT_ID" --zone "$ZONE" --tunnel-through-iap --quiet
+    gcloud compute scp --recurse "$BUNDLE"/* "$vm:/tmp/labpad-release/" "${SSH_FLAGS[@]}" </dev/null
     ssh_vm "$vm" "sudo rm -rf /opt/labpad/release && sudo mkdir -p /opt/labpad && sudo cp -r /tmp/labpad-release /opt/labpad/release && sudo bash /opt/labpad/release/deploy.sh $VERSION"
 }
 
