@@ -99,3 +99,8 @@ ramane; se rescriu infrastructura, livrarea si cititorul de loguri al serverului
 | 61 | `dotnet test LabPAD.sln` | dupa corectura | 366 trecute, 6 skipped |
 | 62 | `bash tools/cloud/build-images.sh aaa1f4a6ad5f && bash tools/cloud/deploy.sh aaa1f4a6ad5f` | a doua livrare | toate serviciile raspund, smoke test trecut |
 | 63 | MCP `get_recent_logs`, `set_node_fault {"node":"dw-2","failurePercent":100}`, 30 x `GET /messages`, `get_system_health`, `set_node_fault {"node":"dw-2"}` | logurile si un experiment de rezilienta in cloud | linia "Node dw-1 listening ... store: Postgres"; `degraded`, dw-2 `Open`, `failedRequests 0`; fault curatat |
+| 64 | `bash tools/cloud/mcp-url.sh` | URL-ul connectorului; claude.ai -> Settings -> Connectors -> Add custom connector | connector adaugat; Claude a rulat toate cele 12 unelte |
+| 65 | (constatarea lui Claude) `list_nodes` cu dw-3 la 100% esecuri raporta `faultActive: false` | `/health` e blocat chiar de defectiune | corectat: defectiunea se citeste din `GET /admin/fault` (niciodata blocat), nodul apare `faulted`; test nou |
+| 66 | `dotnet test LabPAD.sln` | dupa corectura | 367 trecute, 6 skipped |
+| 67 | `bash tools/cloud/build-images.sh 25332da8f1ba && bash tools/cloud/deploy.sh 25332da8f1ba` | livrarea corecturii | toate serviciile raspund |
+| 68 | MCP `set_node_fault {"node":"dw-3","failurePercent":100}`, `list_nodes`, `set_node_fault {"node":"dw-3"}`, `list_nodes` | verificarea in cloud | dw-3 `faulted`, `failurePercent 100`; dupa curatare `ok` |
