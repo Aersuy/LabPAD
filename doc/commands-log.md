@@ -86,4 +86,16 @@ ramane; se rescriu infrastructura, livrarea si cititorul de loguri al serverului
 | 48 | `gcloud projects list`, `gcloud billing accounts list`, `gcloud billing projects describe <proiect>` | proiectul si facturarea (Free Trial) | un proiect, `billingEnabled: True` |
 | 49 | `gcloud config set project <proiect>`, `gcloud auth application-default set-quota-project <proiect>` | proiectul implicit | setat |
 | 50 | `bash tools/cloud/infra-up.sh <proiect>` | prima creare a mediului | API-urile, VPC-ul, VM-urile create; esec la `google_service_networking_connection`: "invalid authentication credentials" (API-ul Service Networking abia activat, permisiunile agentului de serviciu nu se propagasera) |
-| 51 | `bash tools/cloud/infra-up.sh <proiect>` (a doua oara) | Terraform reia de unde a ramas (idempotent) | vezi mai jos |
+| 51 | `bash tools/cloud/infra-up.sh <proiect>` (a doua oara) | Terraform reia de unde a ramas (idempotent) | "Apply complete! Resources: 9 added"; scrie `deploy/gcp-target.env` (URL public `https://labpad-gateway-<...>.run.app`, provider WIF, service account de deploy) |
+| 52 | `docker build` x3 (cache local) si `bash tools/cloud/build-images.sh` | cele 3 imagini in Artifact Registry, tag = commit | `data-warehouse`, `reverse-proxy`, `warehouse-mcp` urcate |
+| 53 | `bash tools/cloud/deploy.sh 6428e03d5feb` | prima livrare | blocat: PuTTY (clientul SSH al gcloud pe Windows) cerea confirmarea cheii de host a VM-ului nou; procesul oprit |
+| 54 | `--strict-host-key-checking=no` si `</dev/null` in `tools/cloud/deploy.sh` | fara intrebari interactive (si in CD) | - |
+| 55 | `bash tools/cloud/deploy.sh 6428e03d5feb` | livrarea | warehouse: dw-1..dw-3 raspund (store Postgres); edge: nginx, proxy, mcp raspund; smoke test prin HTTPS trecut |
+| 56 | `curl $URL/health`, `curl $URL/admin/fault`, `curl $URL/proxy/admin/cache` | lantul Cloud Run -> nginx -> proxy -> nod -> Cloud SQL; instrumentele ascunse | `{"node":"dw-3","status":"ok"}`, `403`, `403` |
+| 57 | `curl -X PUT $URL/subscriptions/alice ...`, `curl -X PUT $URL/messages/<id> ...`, 3 x `GET /messages`, `curl $URL/metrics` | abonare, publicare, cache in Memorystore | `targetReceivers: 1`; `cacheHits 2, cacheBackendErrors 0` |
+| 58 | `curl -X POST $URL/mcp/wrong-token-... -d '{}'` | token gresit | `404` |
+| 59 | MCP `initialize`, `get_system_health`, `get_deployment_info`, `find_undelivered_messages` | serverul MCP prin HTTPS | `labpad-warehouse`, `healthy`, `environment gcp, region us-central1`, mesajul lui alice `Pending` |
+| 60 | MCP `get_recent_logs {"service":"dw-1"}` | logurile din Cloud Logging | liniile vin, dar ca JSON intreg: driverul `gcplogs` pune textul in `jsonPayload.message`, nu `data`; corectat in `CloudLoggingReader` si teste |
+| 61 | `dotnet test LabPAD.sln` | dupa corectura | 366 trecute, 6 skipped |
+| 62 | `bash tools/cloud/build-images.sh aaa1f4a6ad5f && bash tools/cloud/deploy.sh aaa1f4a6ad5f` | a doua livrare | toate serviciile raspund, smoke test trecut |
+| 63 | MCP `get_recent_logs`, `set_node_fault {"node":"dw-2","failurePercent":100}`, 30 x `GET /messages`, `get_system_health`, `set_node_fault {"node":"dw-2"}` | logurile si un experiment de rezilienta in cloud | linia "Node dw-1 listening ... store: Postgres"; `degraded`, dw-2 `Open`, `failedRequests 0`; fault curatat |
