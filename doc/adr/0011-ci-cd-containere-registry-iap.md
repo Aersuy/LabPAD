@@ -43,17 +43,32 @@ A + IAP + WIF. Un singur workflow, `.github/workflows/ci-cd.yml`:
 2. **deploy** (`needs: build-test`, doar la push): `tools/cloud/build-images.sh` (3 imagini in
    Artifact Registry, tag = commit), apoi `tools/cloud/deploy.sh`: pe fiecare VM, intai `warehouse`,
    apoi `edge`, copiaza pachetul `deploy/` prin IAP si ruleaza `deploy/deploy.sh <versiune>`, care
-   asteapta ca serviciile sa raspunda. La final un smoke test prin URL-ul public. Orice esec opreste
-   pipeline-ul.
+   inlocuieste containerele **unul cate unul** si asteapta ca fiecare sa raspunda inainte de
+   urmatorul. La final `tools/cloud/smoke-test.sh` prin URL-ul public. Orice esec opreste
+   pipeline-ul si declanseaza rollback-ul.
 
 Aceleasi scripturi ruleaza si de pe laptop, deci pipeline-ul nu are o logica pe care n-o poti incerca
 manual. Proiectul, providerul WIF si service account-ul sunt in `deploy/gcp-target.env` (nu sunt
-secrete); fara ele CD e sarit cu o notificare, iar CI continua sa ruleze.
+secrete); daca fisierul nu numeste un mediu, jobul de deploy **pica**: o rulare verde inseamna ca
+acel commit ruleaza in cloud, nu doar ca testele au trecut.
+
+**Livrare si rollback.** Rolling: nodurile `dw-1`, `dw-2`, `dw-3` sunt repornite pe rand, deci
+proxy-ul gaseste mereu noduri care raspund (pe `edge` exista cate o instanta din fiecare serviciu,
+asa ca proxy-ul e indisponibil cateva secunde, iar nginx e inlocuit ultimul). Daca livrarea sau
+smoke test-ul pica, `tools/cloud/deploy.sh` livreaza din nou versiunea pe care o rulau VM-urile
+(`/opt/labpad/current-version`, imaginile sunt in registry) si iese cu cod de eroare: mediul ramane
+functional, pipeline-ul rosu.
 
 ## Consecinte
 
-- Rollback = `bash tools/cloud/deploy.sh <commit-vechi>` (imaginile vechi raman, ultimele 10).
+- Rollback automat la versiunea anterioara daca livrarea sau smoke test-ul pica; la cerere,
+  `bash tools/cloud/deploy.sh <commit-vechi>` livreaza orice versiune din registry.
+- Rollback-ul reface imaginile, nu pachetul `deploy/`: compose-urile si `deploy.sh` sunt cele ale
+  commit-ului livrat. O schimbare incompatibila in ele se repara cu un `deploy.sh <commit-vechi>` de
+  pe commit-ul vechi.
 - Fiecare VM stie ce versiune ruleaza (`/opt/labpad/current-version`), iar serverul MCP o raporteaza
   (`get_deployment_info`).
-- Livrarea nu e fara intrerupere: `docker compose up -d` reporneste containerele (cateva secunde).
-  Proxy-ul reincearca pe alt nod, dar toate trei se repornesc impreuna.
+- Livrarea nu e complet fara intrerupere: nodurile se inlocuiesc pe rand, dar proxy-ul si nginx
+  exista intr-o singura instanta, deci au cateva secunde de indisponibilitate.
+- Dovezile rularilor (verdictul fiecarui pas din pipeline, smoke test-ul) se pastreaza in repository,
+  in `doc/results/cloud-*/`, generate de `tools/cloud/collect-evidence.sh`.

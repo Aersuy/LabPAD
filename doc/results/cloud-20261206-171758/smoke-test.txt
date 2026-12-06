@@ -1,0 +1,9 @@
+Smoke test of https://labpad-gateway-ugffymmqsq-uc.a.run.app (2026-12-06T17:18:01Z)
+  ok    a warehouse node answers through the gateway: {"node":"dw-1","status":"ok","faultActive":false}
+  ok    the proxy knows its three nodes: [{"name":"dw-1","baseUri":"http://10.40.0.2:7001/","breakerState":"Closed","successes":3739,"failures":1,"inFlight":0,"l
+  ok    the store answers a read: {"offset":0,"limit":1,"total":7,"items":[{"messageId":"01a24262-7698-7566-a85a-80aaf87eb0a5","senderId":"01a24261-36a5-7
+  ok    the proxy reports its metrics: {"totalRequests":11219,"clientConnectionsAccepted":23,"clientConnectionsOpen":1,"requestsPerClientConnection":487.782608
+  ok    fault injection is not public (/admin/fault -> 403)
+  ok    the cache switch is not public (/proxy/admin/cache -> 403)
+  ok    the MCP server refuses a wrong token (/mcp/not-the-token -> 404)
+Smoke test passed

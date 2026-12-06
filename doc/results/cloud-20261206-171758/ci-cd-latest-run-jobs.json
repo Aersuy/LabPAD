@@ -1,0 +1,237 @@
+{
+  "total_count": 2,
+  "jobs": [
+    {
+      "id": 145271439389,
+      "run_id": 47398831290,
+      "workflow_name": "ci-cd",
+      "head_branch": "lab4",
+      "run_url": "https://api.github.com/repos/Aersuy/LabPAD/actions/runs/47398831290",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOUaKzuM8AAAAh0tpAHQ",
+      "head_sha": "d8d264b5e11f0e8f7d60250e5c4d25711f44226b",
+      "url": "https://api.github.com/repos/Aersuy/LabPAD/actions/jobs/145271439389",
+      "html_url": "https://github.com/Aersuy/LabPAD/actions/runs/47398831290/job/145271439389",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-04T18:32:34Z",
+      "started_at": "2026-12-04T18:32:36Z",
+      "completed_at": "2026-12-04T18:33:43Z",
+      "name": "Build and test",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-04T18:32:37Z",
+          "completed_at": "2026-12-04T18:32:39Z"
+        },
+        {
+          "name": "Initialize containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-04T18:32:39Z",
+          "completed_at": "2026-12-04T18:32:51Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-04T18:32:51Z",
+          "completed_at": "2026-12-04T18:32:53Z"
+        },
+        {
+          "name": "Run actions/setup-dotnet@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-04T18:32:53Z",
+          "completed_at": "2026-12-04T18:32:54Z"
+        },
+        {
+          "name": "Restore",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-04T18:32:54Z",
+          "completed_at": "2026-12-04T18:33:06Z"
+        },
+        {
+          "name": "Build",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-04T18:33:06Z",
+          "completed_at": "2026-12-04T18:33:24Z"
+        },
+        {
+          "name": "Test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-04T18:33:24Z",
+          "completed_at": "2026-12-04T18:33:38Z"
+        },
+        {
+          "name": "Upload test results",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-12-04T18:33:38Z",
+          "completed_at": "2026-12-04T18:33:39Z"
+        },
+        {
+          "name": "Post Run actions/setup-dotnet@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-04T18:33:39Z",
+          "completed_at": "2026-12-04T18:33:39Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-04T18:33:39Z",
+          "completed_at": "2026-12-04T18:33:40Z"
+        },
+        {
+          "name": "Stop containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-12-04T18:33:40Z",
+          "completed_at": "2026-12-04T18:33:40Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-12-04T18:33:40Z",
+          "completed_at": "2026-12-04T18:33:40Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/Aersuy/LabPAD/check-runs/145271439389",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000000118,
+      "runner_name": "GitHub Actions 1000000118",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 145272164261,
+      "run_id": 47398831290,
+      "workflow_name": "ci-cd",
+      "head_branch": "lab4",
+      "run_url": "https://api.github.com/repos/Aersuy/LabPAD/actions/runs/47398831290",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOUaKzuM8AAAAh0uVPpQ",
+      "head_sha": "d8d264b5e11f0e8f7d60250e5c4d25711f44226b",
+      "url": "https://api.github.com/repos/Aersuy/LabPAD/actions/jobs/145272164261",
+      "html_url": "https://github.com/Aersuy/LabPAD/actions/runs/47398831290/job/145272164261",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-04T18:33:43Z",
+      "started_at": "2026-12-04T18:33:46Z",
+      "completed_at": "2026-12-04T18:36:42Z",
+      "name": "Deploy to Google Cloud",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-04T18:33:46Z",
+          "completed_at": "2026-12-04T18:33:49Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-04T18:33:49Z",
+          "completed_at": "2026-12-04T18:33:54Z"
+        },
+        {
+          "name": "Read the deploy target",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-04T18:33:54Z",
+          "completed_at": "2026-12-04T18:33:54Z"
+        },
+        {
+          "name": "Google Cloud credentials (Workload Identity Federation)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-04T18:33:54Z",
+          "completed_at": "2026-12-04T18:33:55Z"
+        },
+        {
+          "name": "Set up gcloud",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-04T18:33:55Z",
+          "completed_at": "2026-12-04T18:34:04Z"
+        },
+        {
+          "name": "Build and push the images to Artifact Registry",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-04T18:34:04Z",
+          "completed_at": "2026-12-04T18:35:14Z"
+        },
+        {
+          "name": "Deploy to the VMs and smoke test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-04T18:35:14Z",
+          "completed_at": "2026-12-04T18:36:39Z"
+        },
+        {
+          "name": "Post Google Cloud credentials (Workload Identity Federation)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-12-04T18:36:39Z",
+          "completed_at": "2026-12-04T18:36:39Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-04T18:36:39Z",
+          "completed_at": "2026-12-04T18:36:39Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-04T18:36:39Z",
+          "completed_at": "2026-12-04T18:36:39Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/Aersuy/LabPAD/check-runs/145272164261",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000000120,
+      "runner_name": "GitHub Actions 1000000120",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    }
+  ]
+}

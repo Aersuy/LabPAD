@@ -133,9 +133,25 @@ of the system, find undelivered messages, read the logs and run fault-injection 
 
   bash tools/cloud/infra-up.sh <project-id>   # create the Google Cloud environment (terraform)
   bash tools/cloud/build-images.sh            # build and push the images to Artifact Registry
-  bash tools/cloud/deploy.sh                  # deploy to the VMs over IAP SSH, smoke test
+  bash tools/cloud/deploy.sh                  # deploy to the VMs over IAP SSH, smoke test, roll back on failure
+  bash tools/cloud/smoke-test.sh              # check the deployed system through the public URL
+  bash tools/cloud/collect-evidence.sh        # save the pipeline runs and the smoke test under doc/results/
   bash tools/cloud/mcp-url.sh                 # URL of the Claude custom connector (secret)
   bash tools/cloud/infra-down.sh              # remove everything
+
+### Delivery, rollback and evidence
+
+Every push and pull request builds the solution and runs the tests; a push to master or lab4 then
+builds the images and delivers them to the VMs. The delivery replaces the containers one service at
+a time, each one answering before the next is touched, so the three nodes no longer restart
+together, and it ends with the smoke test above.
+
+A green pipeline means the commit is running in the cloud: if the delivery or the smoke test fails,
+the VMs are rolled back to the version they were running and the run is red, and a run that cannot
+deliver at all (deploy/gcp-target.env names no environment) fails instead of being skipped.
+
+The evidence stays in the repository, not only in the pipeline: doc/results/cloud-*/ holds the
+verdict of every pipeline step as GitHub reports it and the output of the smoke test.
 
 The same topology locally (PostgreSQL instead of SQLite, nginx on :8080, MCP at /mcp/local-token-0123456789):
 
@@ -147,6 +163,7 @@ The MCP server alone, next to the part 3 stack (anonymous, http://localhost:7100
 
 Architecture, diagram, verification and the connector setup: doc/cloudV4.md.
 Design decisions: doc/adr/0009 to 0013. Every command run, with its result: doc/commands-log.md.
+The submitted version of this part is the tag lab4-v1.0.
 
 ## Tests
 

@@ -104,6 +104,25 @@ push pe `master` sau `lab4` face build, teste, imagini si deploy automat.
 
 Totul se sterge cu `bash tools/cloud/infra-down.sh`.
 
+### Livrare, rollback si dovezi
+
+- **Nicio rulare verde fara livrare**: daca `deploy/gcp-target.env` nu numeste un mediu, jobul de
+  deploy pica cu eroare in loc sa fie sarit, deci un pipeline verde inseamna ca acel commit ruleaza
+  in cloud.
+- **Rolling**: `deploy/deploy.sh` inlocuieste serviciile unul cate unul si asteapta ca fiecare sa
+  raspunda inainte de urmatorul; cele trei noduri nu se mai repornesc impreuna, deci proxy-ul
+  gaseste mereu noduri care raspund.
+- **Rollback automat**: daca livrarea sau smoke test-ul pica, `tools/cloud/deploy.sh` livreaza din
+  nou versiunea pe care o rulau VM-urile (`/opt/labpad/current-version`) si iese cu cod de eroare.
+  La cerere: `bash tools/cloud/deploy.sh <commit-vechi>`.
+- **Smoke test**: `bash tools/cloud/smoke-test.sh` verifica lantul complet prin URL-ul public si
+  faptul ca `/admin`, `/proxy/admin` si un token MCP gresit nu trec. Il ruleaza si pipeline-ul.
+- **Dovezi in repository**: `bash tools/cloud/collect-evidence.sh` scrie `doc/results/cloud-<data>/`
+  cu smoke test-ul si rularile pipeline-ului (verdictul fiecarui pas, din API-ul public GitHub).
+  Ultima rulare: [cloud-20261206-171758](results/cloud-20261206-171758/README.md).
+
+Detaliile si alternativele: ADR 0011.
+
 ### Verificare
 
 ```

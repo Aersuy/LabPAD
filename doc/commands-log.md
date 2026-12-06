@@ -109,3 +109,20 @@ ramane; se rescriu infrastructura, livrarea si cititorul de loguri al serverului
 | 71 | `!src/integration-service/WarehouseMcp/Logs/` in `.gitignore`, `git add`, build pe o clona curata | corectura, verificata ca pe runner | "Build succeeded." |
 | 72 | `git push` (a doua rulare a pipeline-ului) | CI dupa corectura | **Build and test: trecut**. Deploy: WIF, gcloud si imaginile din CD reusite; deploy-ul pe VM picat: `rm: cannot remove '/tmp/labpad-release/...': Permission denied` (folderul fusese creat de livrarile de pe laptop, cu alt utilizator OS Login) |
 | 73 | pachetul pus in `~/labpad-release` al celui care livreaza; `bash tools/cloud/deploy.sh 25332da8f1ba` | corectura, verificata local | toate serviciile raspund, smoke test trecut |
+
+## 7. Corecturi dupa feedback (tag, pipeline verde fara livrare, dovezi, rollback, livrare rolling)
+
+| # | Comanda | Scop | Rezultat |
+| --- | --- | --- | --- |
+| 74 | `curl -s "https://api.github.com/repos/Aersuy/LabPAD/actions/workflows/ci-cd.yml/runs"` | starea pipeline-ului, din API-ul public | 3 rulari: #1 build picat (`ILogReader`), #2 deploy picat (`/tmp` al altui utilizator), #3 **verde cap-coada** (commit `d8d264b5e11f`) |
+| 75 | `bash -n tools/cloud/*.sh deploy/deploy.sh` | sintaxa scripturilor modificate si a celor doua noi (`smoke-test.sh`, `collect-evidence.sh`) | fara erori |
+| 76 | `python -c "import yaml; yaml.safe_load(open('.github/workflows/ci-cd.yml'))"` | workflow-ul in care jobul de deploy pica daca `gcp-target.env` nu numeste un mediu | valid |
+| 77 | `dotnet test LabPAD.sln -c Release` | regresie dupa modificari (codul aplicatiei neatins) | 367 trecute, 6 skipped (PostgreSQL) |
+| 78 | `bash tools/cloud/smoke-test.sh` | smoke test-ul extras, prin URL-ul public | 7 verificari trecute: lantul complet, cele 3 noduri in proxy, citire din store, metrici, `/admin` 403, `/proxy/admin` 403, token MCP gresit 404 |
+| 79 | `bash tools/cloud/collect-evidence.sh` | dovezile in repository | `doc/results/cloud-20261206-171758/`: rularile pipeline-ului cu verdictul fiecarui pas, smoke test-ul, commit-ul |
+| 80 | `curl -X PUT $URL/subscriptions/review-check -d '{"receiverName":"review-check","subjects":["orders"]}'` | abonament nou prin HTTPS | `receiverId 71806306-...` |
+| 81 | `curl -X PUT $URL/messages/<guid> -d '{...,"subjects":["orders"],"content":"review fixes end-to-end"}'` | publicare prin Cloud Run -> nginx -> proxy -> nod -> Cloud SQL | `targetReceivers: 3`; `duplicate: true`, pentru ca prima incercare a picat pe o poarta rece si proxy-ul a reincercat (PUT e idempotent, ADR 0007) |
+| 82 | `curl "$URL/subscriptions/review-check/deliveries?limit=5&pullId=<guid>"` | pull-request-ul receiverului | livrarea cu mesajul publicat, `attempt: 1` |
+| 83 | `curl -X POST $URL/subscriptions/review-check/deliveries/<guid>/ack -d '{}'` | confirmarea livrarii | `{"recorded":true}` (fara corp: `411 Length Required`) |
+| 84 | `curl $URL/messages/<guid>/deliveries` | ce s-a intamplat cu mesajul | `review-check` **Acked**; `alice` si `bob` raman `Pending`, nimeni nu trage pentru ei |
+| 85 | `git tag -a lab4-v1.0` | versiunea predata a partii 4 | tag creat pe `lab4` |

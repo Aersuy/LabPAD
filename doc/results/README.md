@@ -20,3 +20,15 @@ si strange totul in folder:
 | `commit.txt`, `stack.txt` | commit-ul masurat si containerele care rulau |
 
 Cifrele depind de masina; ce conteaza e comparatia dintre scenarii din aceeasi rulare.
+
+## Dovezi partea 4 (cloud)
+
+Fiecare subfolder `cloud-AAAALLZZ-HHMMSS/` e starea livrarii in Google Cloud, generata de
+
+```
+bash tools/cloud/collect-evidence.sh
+```
+
+Scriptul ruleaza smoke test-ul prin URL-ul HTTPS public (`tools/cloud/smoke-test.sh`, acelasi pe care
+il ruleaza si pipeline-ul dupa fiecare livrare) si descarca din API-ul public GitHub rularile
+pipeline-ului `ci-cd` cu verdictul fiecarui pas. Indexul fiecarui folder e `README.md`-ul lui.
