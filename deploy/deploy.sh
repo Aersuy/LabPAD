@@ -8,8 +8,9 @@
 #    project, registry, endpoints) and the secrets from Secret Manager, with the VM's
 #    service account,
 # 2. writes them to the .env of the compose project, readable by root only,
-# 3. pulls the images of <version> from Artifact Registry and (re)starts the containers,
-# 4. waits until the services answer, and fails otherwise, which fails the pipeline.
+# 3. pulls the images of <version> from Artifact Registry,
+# 4. restarts the containers one service at a time, each one answering before the next
+#    is touched, and fails otherwise, which fails the pipeline (and rolls it back).
 set -euo pipefail
 
 VERSION="${1:?usage: deploy.sh <version>}"
@@ -56,7 +57,6 @@ gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet >/dev/null 2>&1
 
 cd "$PROJECT_DIR"
 docker compose pull --quiet
-docker compose up -d --remove-orphans
 
 wait_for() {
     local url="$1" what="$2"
@@ -73,17 +73,41 @@ wait_for() {
     return 1
 }
 
-if [ "$ROLE" = "edge" ]; then
-    wait_for http://127.0.0.1/nginx-health "nginx"
-    wait_for http://127.0.0.1:7000/proxy/health "proxy"
-    wait_for http://127.0.0.1:7100/health "mcp"
+# One service of the role at a time, instead of the whole role going down together:
+# --no-deps keeps compose from recreating the others along with it.
+roll_service() {
+    local service="$1" url="$2"
+    docker compose up -d --no-deps "$service"
+    wait_for "$url" "$service"
+}
+
+# While a node is replaced the other two keep answering, and the proxy (which retries
+# on another node) keeps serving reads and writes.
+roll_warehouse_nodes() {
+    roll_service dw-1 http://127.0.0.1:7001/health
+    roll_service dw-2 http://127.0.0.1:7002/health
+    roll_service dw-3 http://127.0.0.1:7003/health
+}
+
+# One instance each, so the proxy is briefly unavailable; nginx stays up in front of
+# it, and is replaced last, once what it forwards to answers.
+roll_edge_services() {
+    roll_service proxy http://127.0.0.1:7000/proxy/health
+    roll_service mcp http://127.0.0.1:7100/health
+    roll_service nginx http://127.0.0.1/nginx-health
     # Through the whole chain: nginx -> proxy -> a warehouse node -> Cloud SQL.
     wait_for http://127.0.0.1/health "a warehouse node through the proxy"
+}
+
+if [ "$ROLE" = "edge" ]; then
+    roll_edge_services
 else
-    wait_for http://127.0.0.1:7001/health "dw-1"
-    wait_for http://127.0.0.1:7002/health "dw-2"
-    wait_for http://127.0.0.1:7003/health "dw-3"
+    roll_warehouse_nodes
 fi
+
+# Containers of services that this version no longer defines; everything else is
+# already on $VERSION, so this recreates nothing.
+docker compose up -d --remove-orphans
 
 # Old images are not needed for a rollback (a rollback is a deploy of the old
 # version, pulled again from the registry), and the VM disk is small.
