@@ -119,7 +119,7 @@ Totul se sterge cu `bash tools/cloud/infra-down.sh`.
   faptul ca `/admin`, `/proxy/admin` si un token MCP gresit nu trec. Il ruleaza si pipeline-ul.
 - **Dovezi in repository**: `bash tools/cloud/collect-evidence.sh` scrie `doc/results/cloud-<data>/`
   cu smoke test-ul si rularile pipeline-ului (verdictul fiecarui pas, din API-ul public GitHub).
-  Ultima rulare: [cloud-20261206-171758](results/cloud-20261206-171758/README.md).
+  Ultima rulare: [cloud-20261206-173256](results/cloud-20261206-173256/README.md).
 
 Detaliile si alternativele: ADR 0011.
 

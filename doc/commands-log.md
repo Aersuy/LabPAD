@@ -119,10 +119,12 @@ ramane; se rescriu infrastructura, livrarea si cititorul de loguri al serverului
 | 76 | `python -c "import yaml; yaml.safe_load(open('.github/workflows/ci-cd.yml'))"` | workflow-ul in care jobul de deploy pica daca `gcp-target.env` nu numeste un mediu | valid |
 | 77 | `dotnet test LabPAD.sln -c Release` | regresie dupa modificari (codul aplicatiei neatins) | 367 trecute, 6 skipped (PostgreSQL) |
 | 78 | `bash tools/cloud/smoke-test.sh` | smoke test-ul extras, prin URL-ul public | 7 verificari trecute: lantul complet, cele 3 noduri in proxy, citire din store, metrici, `/admin` 403, `/proxy/admin` 403, token MCP gresit 404 |
-| 79 | `bash tools/cloud/collect-evidence.sh` | dovezile in repository | `doc/results/cloud-20261206-171758/`: rularile pipeline-ului cu verdictul fiecarui pas, smoke test-ul, commit-ul |
+| 79 | `bash tools/cloud/collect-evidence.sh` | dovezile in repository | `doc/results/cloud-20261206-173256/`: rularile pipeline-ului cu verdictul fiecarui pas, smoke test-ul, commit-ul |
 | 80 | `curl -X PUT $URL/subscriptions/review-check -d '{"receiverName":"review-check","subjects":["orders"]}'` | abonament nou prin HTTPS | `receiverId 71806306-...` |
 | 81 | `curl -X PUT $URL/messages/<guid> -d '{...,"subjects":["orders"],"content":"review fixes end-to-end"}'` | publicare prin Cloud Run -> nginx -> proxy -> nod -> Cloud SQL | `targetReceivers: 3`; `duplicate: true`, pentru ca prima incercare a picat pe o poarta rece si proxy-ul a reincercat (PUT e idempotent, ADR 0007) |
 | 82 | `curl "$URL/subscriptions/review-check/deliveries?limit=5&pullId=<guid>"` | pull-request-ul receiverului | livrarea cu mesajul publicat, `attempt: 1` |
 | 83 | `curl -X POST $URL/subscriptions/review-check/deliveries/<guid>/ack -d '{}'` | confirmarea livrarii | `{"recorded":true}` (fara corp: `411 Length Required`) |
 | 84 | `curl $URL/messages/<guid>/deliveries` | ce s-a intamplat cu mesajul | `review-check` **Acked**; `alice` si `bob` raman `Pending`, nimeni nu trage pentru ei |
-| 85 | `git tag -a lab4-v1.0` | versiunea predata a partii 4 | tag creat pe `lab4` |
+| 85 | `git push origin lab4` | livrarea corecturilor prin pipeline-ul modificat | rularea #4 **verde cap-coada**: build, 367 teste, imagini, livrare rolling pe ambele VM-uri, smoke test |
+| 86 | `bash tools/cloud/collect-evidence.sh` | dovezile rularii #4 | `doc/results/cloud-20261206-173256/`; contoarele proxy-ului pornite de la zero (`totalRequests: 7`) arata ca livrarea a inlocuit containerul, iar mesajul publicat la #81 e in continuare in Cloud SQL (`total: 8`) |
+| 87 | `git tag -a lab4-v1.0 && git push origin lab4-v1.0` | versiunea predata a partii 4 | tag pe commit-ul rularii verzi |
