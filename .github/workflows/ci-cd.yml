@@ -7,6 +7,8 @@
 # them to Artifact Registry, deploy them to the Compute Engine VMs (SSH through IAP)
 # and smoke test the public URL. Google Cloud access is Workload Identity Federation
 # (deploy/gcp-target.env): GitHub's OIDC token, no key and no repository secret.
+# A delivery that cannot happen, or that fails its smoke test, fails the pipeline: a
+# green run means this commit is running in the cloud.
 name: ci-cd
 
 on:
@@ -78,33 +80,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # No target means there is nothing to deploy to, so the job fails instead of
+      # reporting a green run for a delivery that never happened.
       - name: Read the deploy target
         id: target
         run: |
           . deploy/gcp-target.env
+          if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ]; then
+            echo "::error::deploy/gcp-target.env names no environment: run tools/cloud/infra-up.sh and commit the file"
+            exit 1
+          fi
           echo "project=$PROJECT_ID" >> "$GITHUB_OUTPUT"
           echo "provider=$WIF_PROVIDER" >> "$GITHUB_OUTPUT"
           echo "account=$DEPLOY_SERVICE_ACCOUNT" >> "$GITHUB_OUTPUT"
           echo "version=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
-          if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ]; then
-            echo "::notice::deploy/gcp-target.env names no environment yet: deployment skipped"
-          fi
 
       - name: Google Cloud credentials (Workload Identity Federation)
-        if: steps.target.outputs.provider != ''
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ steps.target.outputs.provider }}
           service_account: ${{ steps.target.outputs.account }}
 
       - name: Set up gcloud
-        if: steps.target.outputs.provider != ''
         uses: google-github-actions/setup-gcloud@v2
 
       - name: Build and push the images to Artifact Registry
-        if: steps.target.outputs.provider != ''
         run: bash tools/cloud/build-images.sh "${{ steps.target.outputs.version }}"
 
+      # On a failure the script rolls the VMs back to the version they were running.
       - name: Deploy to the VMs and smoke test
-        if: steps.target.outputs.provider != ''
         run: bash tools/cloud/deploy.sh "${{ steps.target.outputs.version }}"
